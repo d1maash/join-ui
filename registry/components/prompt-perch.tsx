@@ -1171,7 +1171,7 @@ export function PromptPerch({
         aria-label={title ? undefined : label}
         aria-labelledby={title ? titleId : undefined}
         className={cn("@container relative w-full text-foreground", className)}
-        style={style}
+        style={{ ...MATERIAL, ...style }}
         onSubmit={handleSubmit}
         onFocus={(event) => {
           onFocus?.(event)
@@ -1220,7 +1220,7 @@ export function PromptPerch({
         >
           {title ? (
             <div
-              className="flex items-end rounded-[1.75rem] border border-border bg-card/40 px-6 pt-10 pb-6 @md:px-8 @md:pb-7"
+              className="relative flex items-end rounded-[1.75rem] px-6 pt-10 pb-6 @md:px-8 @md:pb-7"
               style={{
                 minHeight: `calc(var(--perch) * ${EDGE} + 6rem)`,
                 paddingRight: companion
@@ -1228,9 +1228,10 @@ export function PromptPerch({
                   : undefined,
               }}
             >
+              <Pane tint={glass(34)} shadow={RESTING} />
               <Heading
                 id={titleId}
-                className="text-[clamp(1.5rem,4.6cqi,2.375rem)] leading-[1.12] font-normal tracking-[-0.035em] text-balance text-foreground [&_b]:font-semibold [&_strong]:font-semibold"
+                className="relative text-[clamp(1.5rem,4.6cqi,2.375rem)] leading-[1.12] font-normal tracking-[-0.035em] text-balance text-foreground [&_b]:font-semibold [&_strong]:font-semibold"
               >
                 {title}
               </Heading>
@@ -1240,8 +1241,7 @@ export function PromptPerch({
           <div
             ref={boxRef}
             className={cn(
-              "relative z-10 rounded-[1.75rem] border bg-card p-2.5 shadow-md transition-[border-color] duration-300",
-              focused ? "border-border-hover" : "border-border",
+              "relative z-10 rounded-[1.75rem] p-2.5",
               title ? "mt-3" : undefined,
               disabled && "opacity-60"
             )}
@@ -1250,7 +1250,38 @@ export function PromptPerch({
               event.preventDefault()
               fieldRef.current?.focus()
             }}
+            onPointerMove={(event) => {
+              if (still || event.pointerType === "touch") return
+              const box = event.currentTarget.getBoundingClientRect()
+              const scale =
+                event.currentTarget.offsetWidth > 0
+                  ? box.width / event.currentTarget.offsetWidth
+                  : 1
+              lightX.set((event.clientX - box.left) / scale)
+              lightY.set((event.clientY - box.top) / scale)
+              lightOn.set(1)
+            }}
+            onPointerLeave={() => lightOn.set(0)}
           >
+            {/*
+             * The composer's pane is a layer of its own, under the robot's
+             * grips and the controls but over the robot's body, so the body
+             * is blurred by the frost while everything on the glass is sharp.
+             */}
+            <Pane
+              tint={glass(62)}
+              shadow={focused ? LIFTED : FLOAT}
+              className="z-[1]"
+              rim={
+                <>
+                  <PointerLight x={lightX} y={lightY} on={lightOn} />
+                  {glint > 0 && !still ? <Glint key={glint} /> : null}
+                </>
+              }
+            >
+              {glint > 0 && !still ? <Glint key={glint} soft /> : null}
+            </Pane>
+
             {companion ? (
               <Perch
                 mood={mood}
@@ -1267,11 +1298,11 @@ export function PromptPerch({
               {dragging ? (
                 <motion.div
                   aria-hidden="true"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.18 }}
-                  className="pointer-events-none absolute inset-1.5 z-20 flex items-center justify-center rounded-[1.4rem] border-2 border-dashed border-info bg-info-soft/85 text-[0.9375rem] font-medium tracking-[-0.012em] text-info"
+                  initial={{ opacity: 0, scale: 0.97 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.98 }}
+                  transition={{ opacity: { duration: 0.18 }, scale: POP }}
+                  className="pointer-events-none absolute inset-1.5 z-20 flex items-center justify-center rounded-[1.4rem] border-[1.5px] border-dashed border-info/70 bg-info-soft/90 text-[0.9375rem] font-medium tracking-[-0.012em] text-info"
                 >
                   <span className="flex items-center gap-2">
                     <Paperclip className={ICON} strokeWidth={1.9} />
@@ -1281,7 +1312,7 @@ export function PromptPerch({
               ) : null}
             </AnimatePresence>
 
-            <div className="relative">
+            <div className="relative z-[2]">
               <Placeholder
                 lines={lines}
                 hidden={value.length > 0}
@@ -1358,7 +1389,7 @@ export function PromptPerch({
               <FileChips files={files} disabled={disabled} onRemove={removeFile} />
             ) : null}
 
-            <div className="flex items-center justify-between gap-2 pt-1.5">
+            <div className="relative z-[2] flex items-center justify-between gap-2 pt-1.5">
               <div className="flex min-w-0 items-center gap-1.5 @md:gap-2">
                 {attachments ? (
                   <>
@@ -1369,7 +1400,7 @@ export function PromptPerch({
                       onClick={() => fileInputRef.current?.click()}
                       className={cn(
                         CONTROL,
-                        "w-10 border border-border text-foreground hover:bg-muted/60"
+                        "w-10", PILL
                       )}
                     >
                       <Paperclip className={ICON} strokeWidth={1.75} />
@@ -1412,10 +1443,8 @@ export function PromptPerch({
                     onClick={toggleTray}
                     className={cn(
                       CONTROL,
-                      "w-10 border @md:w-auto @md:px-4",
-                      trayOpen
-                        ? "border-transparent bg-info-soft text-info"
-                        : "border-border text-foreground hover:bg-muted/60"
+                      "w-10 @md:w-auto @md:px-4",
+                      trayOpen ? "bg-(--pp-tint) text-info shadow-(--pp-tint-rim)" : PILL
                     )}
                   >
                     <Lightbulb className={ICON} strokeWidth={1.75} />
@@ -1544,16 +1573,24 @@ function FileChips({
   onRemove: (file: File) => void
 }) {
   return (
-    <ul aria-label="Attachments" className="flex flex-wrap gap-2 px-1.5 pt-1 pb-1.5">
+    <ul
+      aria-label="Attachments"
+      className="relative z-[2] flex flex-wrap gap-2 px-1.5 pt-1 pb-1.5"
+    >
       <AnimatePresence initial={false} mode="popLayout">
         {files.map((file) => (
           <motion.li
             key={fileKey(file)}
             layout
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.9 }}
-            transition={POP}
+            initial={{ opacity: 0, scale: 0.72, filter: "blur(6px)" }}
+            animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+            exit={{
+              opacity: 0,
+              scale: 0.8,
+              filter: "blur(4px)",
+              transition: { duration: 0.16, ease: EASE },
+            }}
+            transition={{ ...MENU, opacity: { duration: 0.2 }, filter: { duration: 0.24 } }}
             className="group/file relative"
           >
             <FileChip file={file} disabled={disabled} onRemove={onRemove} />
@@ -1577,17 +1614,17 @@ function FileChip({
 
   return (
     <>
-      <div className="flex h-12 max-w-[15rem] items-center gap-2.5 rounded-2xl border border-border bg-background/50 pr-3.5 pl-1.5">
+      <div className="flex h-12 max-w-[15rem] items-center gap-2.5 rounded-[1.1rem] bg-(--pp-pill) pr-3.5 pl-1.5 shadow-(--pp-pill-rim)">
         {url ? (
           // A blob URL of the reader's own file: there is nothing for an image optimiser to do.
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={url}
             alt=""
-            className="size-9 shrink-0 rounded-[0.6rem] object-cover"
+            className="size-9 shrink-0 rounded-[0.7rem] object-cover"
           />
         ) : (
-          <span className="grid size-9 shrink-0 place-items-center rounded-[0.6rem] bg-muted text-muted-foreground">
+          <span className="grid size-9 shrink-0 place-items-center rounded-[0.7rem] bg-(--pp-pill-hover) text-muted-foreground">
             <FileText className="size-4" strokeWidth={1.75} />
           </span>
         )}
@@ -1778,9 +1815,9 @@ function Picker({
           CONTROL,
           "max-w-full min-w-0",
           variant === "outline"
-            ? "border border-border px-3.5 text-foreground hover:bg-muted/60 @md:px-4"
-            : "px-2.5 text-foreground hover:bg-muted/70 @md:px-3",
-          open && "bg-muted/70"
+            ? cn(PILL, "px-3.5 @md:px-4")
+            : "px-2.5 text-foreground hover:bg-(--pp-pill-hover) @md:px-3",
+          open && "bg-(--pp-pill-hover)"
         )}
       >
         {(selected?.icon ?? leading) ? (
@@ -1799,7 +1836,7 @@ function Picker({
         <ChevronDown
           aria-hidden="true"
           className={cn(
-            "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
+            "size-4 shrink-0 text-muted-foreground [transition:rotate_520ms_var(--pp-spring)]",
             open && "rotate-180"
           )}
           strokeWidth={2}
@@ -1815,10 +1852,21 @@ function Picker({
             tabIndex={-1}
             aria-label={label}
             aria-activedescendant={activeId}
-            initial={{ opacity: 0, scale: 0.96, y: above ? 4 : -4 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.12 } }}
-            transition={POP}
+            initial="closed"
+            animate="open"
+            exit="closed"
+            variants={{
+              open: {
+                scale: 1,
+                y: 0,
+                transition: { ...MENU, staggerChildren: 0.028, delayChildren: 0.04 },
+              },
+              closed: {
+                scale: 0.62,
+                y: above ? 10 : -10,
+                transition: { duration: 0.18, ease: EASE },
+              },
+            }}
             style={{
               transformOrigin: `${align === "end" ? "right" : "left"} ${above ? "bottom" : "top"}`,
             }}
@@ -1828,33 +1876,61 @@ function Picker({
                 setOpen(false)
             }}
             className={cn(
-              "absolute z-50 max-h-80 w-max max-w-[18rem] min-w-[14rem] overflow-y-auto rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg outline-none",
+              "absolute z-50 w-max max-w-[18rem] min-w-[14rem] rounded-[1.375rem] text-popover-foreground outline-none",
               above ? "bottom-full mb-2" : "top-full mt-2",
               align === "end" ? "right-0" : "left-0"
             )}
           >
+            {/*
+             * The pane fades on its own rather than with the menu, so the
+             * frost behind it is there from the first frame: a parent with an
+             * opacity under one would cut the pane off from the page it blurs.
+             */}
+            <Pane
+              tint={glass(74)}
+              frost="blur(28px) saturate(1.9)"
+              shadow={LIFTED}
+              variants={{
+                open: { opacity: 1, transition: { duration: 0.16 } },
+                closed: { opacity: 0, transition: { duration: 0.14, delay: 0.04 } },
+              }}
+            />
+            <motion.div
+              layoutScroll
+              className="relative max-h-80 overflow-y-auto rounded-[inherit] p-1.5"
+            >
             {options.map((option, index) => {
               const isSelected = option.value === value
               return (
-                <div
+                <motion.div
                   key={option.value}
                   id={optionId(index)}
                   role="option"
                   aria-selected={isSelected}
+                  variants={{
+                    open: { opacity: 1, y: 0, filter: "blur(0px)" },
+                    closed: { opacity: 0, y: above ? 4 : -4, filter: "blur(3px)" },
+                  }}
+                  transition={{ duration: 0.26, ease: EASE }}
                   onPointerMove={() => setActive(index)}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => choose(index)}
-                  className={cn(
-                    "flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 select-none",
-                    index === active && "bg-muted"
-                  )}
+                  className="relative flex cursor-pointer items-center gap-3 rounded-[0.95rem] px-2.5 py-2 select-none"
                 >
+                  {index === active ? (
+                    <motion.span
+                      layoutId={`${id}-active`}
+                      className="absolute inset-0 rounded-[inherit]"
+                      style={WELL}
+                      transition={SNAP}
+                    />
+                  ) : null}
                   {option.icon ? (
-                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-foreground [&_svg]:size-4">
+                    <span className="relative grid size-8 shrink-0 place-items-center rounded-[0.6rem] bg-(--pp-pill-hover) text-foreground [&_svg]:size-4">
                       {option.icon}
                     </span>
                   ) : null}
-                  <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="relative flex min-w-0 flex-1 flex-col">
                     <span className="text-[0.9375rem] leading-snug font-medium tracking-[-0.012em]">
                       {option.label}
                     </span>
@@ -1867,14 +1943,15 @@ function Picker({
                   <Check
                     aria-hidden="true"
                     className={cn(
-                      "size-4 shrink-0",
-                      isSelected ? "opacity-100" : "opacity-0"
+                      "relative size-4 shrink-0 [transition:opacity_160ms_ease,scale_520ms_var(--pp-spring)]",
+                      isSelected ? "scale-100 opacity-100" : "scale-50 opacity-0"
                     )}
                     strokeWidth={2.2}
                   />
-                </div>
+                </motion.div>
               )
             })}
+            </motion.div>
           </motion.div>
         ) : null}
       </AnimatePresence>
@@ -1899,7 +1976,9 @@ const ACTION_LABEL: Record<Action, string> = {
  * send, send once there is, and stop while the prompt is worked on — one
  * place to look, whatever the next move is. The glyphs cross through a blur
  * rather than sliding, so the change reads as the same button changing its
- * mind.
+ * mind, and the capsule under them swells and settles as they do, a drop of
+ * tinted glass taking the new shape. It is lit like the rest of the glass: a
+ * bright lip along the top, a sheen fading down its face.
  */
 function ActionButton({
   action,
@@ -1919,6 +1998,14 @@ function ActionButton({
         ? "voice"
         : "send"
 
+  /* The capsule swells on a change of job, not on the first paint. */
+  const [shown, setShown] = React.useState(glyph)
+  const [swell, setSwell] = React.useState(0)
+  if (shown !== glyph) {
+    setShown(glyph)
+    setSwell((count) => count + 1)
+  }
+
   return (
     <button
       type={action === "send" ? "submit" : "button"}
@@ -1927,13 +2014,27 @@ function ActionButton({
       onClick={action === "send" ? undefined : onClick}
       className={cn(
         CONTROL,
-        "relative w-14 overflow-hidden bg-primary text-primary-foreground hover:bg-primary-hover disabled:opacity-30"
+        "group/action relative w-14 text-primary-foreground disabled:opacity-30"
       )}
     >
+      <motion.span
+        key={swell}
+        aria-hidden="true"
+        className="absolute inset-0 rounded-full bg-primary transition-[background-color] duration-200 group-hover/action:bg-primary-hover"
+        style={{
+          backgroundImage:
+            "linear-gradient(to bottom, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.04) 52%, rgb(0 0 0 / 0.06))",
+          boxShadow:
+            "inset 0 1px 0 rgb(255 255 255 / 0.28), inset 0 -1px 1px rgb(0 0 0 / 0.16), 0 1px 2px rgb(0 0 0 / 0.14), 0 6px 14px -6px rgb(0 0 0 / 0.36)",
+        }}
+        initial={swell > 0 && !still ? { scaleX: 0.86, scaleY: 0.8 } : false}
+        animate={{ scaleX: 1, scaleY: 1 }}
+        transition={{ type: "spring", visualDuration: 0.42, bounce: 0.5 }}
+      />
       <AnimatePresence initial={false} mode="popLayout">
         <motion.span
           key={glyph}
-          className="grid place-items-center"
+          className="relative grid place-items-center"
           initial={{ opacity: 0, scale: 0.55, filter: "blur(4px)" }}
           animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
           exit={{ opacity: 0, scale: 0.55, filter: "blur(4px)" }}
