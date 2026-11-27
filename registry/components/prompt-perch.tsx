@@ -235,6 +235,84 @@ const DROP = "0 0.4em 1em -0.45em rgb(0 0 0 / 0.34)"
 const BLOOM =
   "drop-shadow(0 0 0.09em color-mix(in oklab, currentColor 85%, transparent)) drop-shadow(0 0 0.4em color-mix(in oklab, currentColor 45%, transparent))"
 
+/*
+ * The glass.
+ *
+ * The lid, the composer, the ideas tray and the menus are one material: a
+ * pane of frosted glass rather than a card. What is behind a pane is blurred
+ * and its colour lifted; on the pane, light is caught hard on the upper-left
+ * edge and once more, fainter, on the lower-right where it leaves the glass,
+ * and the edge itself is a shade off the tint, which is what gives the pane a
+ * thickness. The robot stands behind the composer, so the part of it below the
+ * edge is not cut off but seen through the frost.
+ *
+ * Everything is mixed from the theme's own tokens — milk glass on a light
+ * page, smoked glass on a dark one — and `--prompt-perch-glass` sets the
+ * colour of the glass itself.
+ */
+const glass = (share: number) =>
+  `color-mix(in oklab, var(--prompt-perch-glass, var(--card)) ${share}%, transparent)`
+const FROST = "blur(22px) saturate(1.8)"
+/** The light on the glass: white on a light page, a bright grey on a dark one. */
+const SHEEN = "color-mix(in oklab, white 72%, var(--card))"
+const HAIRLINE = "color-mix(in oklab, var(--foreground) 9%, transparent)"
+/** The lit top lip of a raised piece of glass. */
+const LIP = "color-mix(in oklab, white 24%, var(--card))"
+const fade = (share: number) => `color-mix(in oklab, ${SHEEN} ${share}%, transparent)`
+const RING = [
+  `radial-gradient(70% 130% at 0% 0%, ${SHEEN}, ${fade(30)} 38%, transparent 72%)`,
+  `radial-gradient(55% 110% at 100% 100%, ${fade(70)}, transparent 62%)`,
+].join(", ")
+/** A ring one pixel wide: the element's border box, less its content box. */
+const RING_MASK: React.CSSProperties = {
+  padding: 1,
+  WebkitMask: "linear-gradient(black 0 0) content-box, linear-gradient(black 0 0)",
+  WebkitMaskComposite: "xor",
+  mask: "linear-gradient(black 0 0) content-box exclude, linear-gradient(black 0 0)",
+}
+/** The pane's own thickness: its edge a shade off the tint, darker on milk glass, lighter on smoked. */
+const BODY = `inset 0 0 0 1px ${HAIRLINE}, inset 0 0 1.75rem -1rem color-mix(in oklab, var(--foreground) 14%, transparent)`
+const FLOAT = [
+  "0 1px 1px rgb(0 0 0 / 0.03)",
+  "0 6px 16px -6px rgb(0 0 0 / 0.08)",
+  "0 26px 52px -20px rgb(0 0 0 / 0.18)",
+].join(", ")
+const LIFTED = [
+  "0 1px 1px rgb(0 0 0 / 0.03)",
+  "0 10px 24px -8px rgb(0 0 0 / 0.12)",
+  "0 36px 72px -24px rgb(0 0 0 / 0.26)",
+].join(", ")
+const RESTING = "0 1px 1px rgb(0 0 0 / 0.02), 0 8px 24px -14px rgb(0 0 0 / 0.1)"
+
+/** The bubble that marks the chosen tab: a raised drop of glass with a lit lip. */
+const RAISED: React.CSSProperties = {
+  backgroundColor: "color-mix(in oklab, var(--card), white 5%)",
+  boxShadow: `inset 0 1px 0 ${LIP}, inset 0 0 0 1px ${HAIRLINE}, 0 1px 2px rgb(0 0 0 / 0.06), 0 6px 14px -8px rgb(0 0 0 / 0.22)`,
+}
+/** The well that follows the pointer and the keyboard through a list. */
+const WELL: React.CSSProperties = {
+  backgroundColor: "color-mix(in oklab, var(--foreground) 7%, transparent)",
+  boxShadow: `inset 0 1px 0 color-mix(in oklab, ${LIP} 60%, transparent), inset 0 0 0 1px color-mix(in oklab, var(--foreground) 4%, transparent)`,
+}
+
+/**
+ * A spring, sampled into a `linear()` easing, for the presses that are left
+ * to CSS: in fast, out with a little give — glass that is pressed and lets
+ * go, rather than a button that clicks.
+ */
+const SPRING_EASE =
+  "linear(0,.067,.217,.408,.596,.767,.9,.998,1.06,1.093,1.102,1.096,1.081,1.062,1.043,1.025,1.011,1.001,.994,.991,.99,.99,.992,.993,.995,.997,.999,1,1)"
+
+/** Custom properties set once on the form, so every pill on the glass reads the same recipe. */
+const MATERIAL = {
+  "--pp-pill": "color-mix(in oklab, var(--foreground) 4.5%, transparent)",
+  "--pp-pill-hover": "color-mix(in oklab, var(--foreground) 9%, transparent)",
+  "--pp-pill-rim": `inset 0 1px 0 ${LIP}, inset 0 0 0 1px ${HAIRLINE}`,
+  "--pp-tint": "color-mix(in oklab, var(--info) 14%, transparent)",
+  "--pp-tint-rim": `inset 0 1px 0 color-mix(in oklab, ${LIP} 50%, transparent), inset 0 0 0 1px color-mix(in oklab, var(--info) 22%, transparent)`,
+  "--pp-spring": SPRING_EASE,
+} as React.CSSProperties
+
 /**
  * The eyes are the one place the robot spends hue, and only when there is
  * something to say. At rest they are white, because at rest there is no
@@ -266,9 +344,17 @@ const EYES: Record<
 const TEXT = "px-3 pt-3 pb-1 text-[1.0625rem] leading-[1.625rem] tracking-[-0.014em]"
 
 const CONTROL =
-  "inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full text-[0.9375rem] font-medium tracking-[-0.012em] select-none transition-[background-color,border-color,color,scale] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+  "inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full text-[0.9375rem] font-medium tracking-[-0.012em] select-none [transition:background-color_200ms_ease,color_200ms_ease,box-shadow_250ms_ease,scale_520ms_var(--pp-spring)] active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:active:scale-100"
+
+/** A pill of the glass: a faint fill, a hairline, and a lit top lip. */
+const PILL = "bg-(--pp-pill) text-foreground shadow-(--pp-pill-rim) hover:bg-(--pp-pill-hover)"
 
 const ICON = "size-[1.125rem] shrink-0"
+
+/** The menus grow out of the button that opened them, the way a drop of glass swells. */
+const MENU = { type: "spring", visualDuration: 0.36, bounce: 0.24 } as const
+/** The chosen tab's bubble slides with a little more give than the rest. */
+const LIQUID = { type: "spring", visualDuration: 0.42, bounce: 0.3 } as const
 
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                    */
@@ -794,6 +880,13 @@ export function PromptPerch({
   const [dragging, setDragging] = React.useState(false)
   const [flash, setFlash] = React.useState<{ mood: "happy" | "upset" } | null>(null)
   const [live, setLive] = React.useState("")
+  /** Counts the prompts sent: each one runs a glint of light across the glass. */
+  const [glint, setGlint] = React.useState(0)
+
+  /* Where the pointer is over the composer, for the light it catches on the rim. */
+  const lightX = useMotionValue(0)
+  const lightY = useMotionValue(0)
+  const lightOn = useSpring(0, { stiffness: 220, damping: 32 })
 
   /* The work finishing is worth a hop: noticed during render, not in an effect. */
   const [wasBusy, setWasBusy] = React.useState(busy)
@@ -1041,6 +1134,7 @@ export function PromptPerch({
     stopFill()
     onSubmit?.({ text: value.trim(), files: [...files], preset, model })
     setFlash({ mood: "happy" })
+    setGlint((count) => count + 1)
     say("Sent")
     if (clearOnSubmit) {
       setValue("")
