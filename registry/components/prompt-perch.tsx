@@ -2503,22 +2503,22 @@ const shell = (shadow?: string): React.CSSProperties => ({
 /** How far the block carries on below the composer's edge, behind the glass. */
 const BELOW = 4.4
 /** How far below the edge the block can still be made out through the frost. */
-const DEPTH = 3.4
+const DEPTH = 2.6
 /** Where a grip bends over the edge, as a share of its height. */
 const BEND = ((GRIP_H - GRIP) / GRIP_H) * 100
 /** The block below the edge, fading into the frost. */
-const SINK = `linear-gradient(to bottom, black ${EDGE + 2}em, transparent ${EDGE + 2 + DEPTH}em)`
+const SINK = `linear-gradient(to bottom, black ${EDGE + 2}em, rgb(0 0 0 / 0.45) ${EDGE + 2}em, transparent ${EDGE + 2 + DEPTH}em)`
 
 /** How brightly the display lights the glass under it, in each mood. */
 const GLOW: Record<Mood, number> = {
-  idle: 0.55,
-  attentive: 0.7,
+  idle: 0.3,
+  attentive: 0.42,
   listening: 1,
-  thinking: 0.8,
+  thinking: 0.6,
   happy: 1,
-  startled: 0.9,
+  startled: 0.8,
   upset: 1,
-  drowsy: 0.15,
+  drowsy: 0.08,
 }
 
 /**
