@@ -2311,9 +2311,10 @@ function IdeaTray({
 
   return (
     /*
-     * The clip is wider and deeper than the tray by a little, and pulls the
-     * page back up by as much, so the pane's shadow is not cut off at its
-     * sides and foot.
+     * The clip is deeper than the tray by a little, and pulls the page back up
+     * by as much, so the pane's shadow is not cut off at its foot. It is not
+     * wider: the shadow barely reaches sideways, and a clip that stood out past
+     * the component would scroll a page it sits flush in.
      */
     <motion.div
       id={id}
@@ -2324,7 +2325,7 @@ function IdeaTray({
         marginBottom: open ? "-1.25rem" : "0rem",
       }}
       transition={{ height: POP, marginBottom: POP }}
-      className="-mx-3 overflow-hidden px-3"
+      className="overflow-hidden"
     >
       <div ref={innerRef} className="pt-3 pb-5">
         <LayoutGroup id={uid}>
