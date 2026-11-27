@@ -8,6 +8,7 @@ import {
   animate,
   motion,
   useInView,
+  useMotionTemplate,
   useMotionValue,
   useSpring,
   useTransform,
@@ -1503,6 +1504,106 @@ export function PromptPerch({
 }
 
 /* -------------------------------------------------------------------------- */
+/* Glass                                                                      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A pane of the glass, drawn as a layer of its own under whatever sits on it
+ * and taking its parent's corners. It is a layer rather than the parent's own
+ * background because a backdrop filter blurs only what is painted before it:
+ * as a sibling it blurs the page and, on the composer, the robot's body, while
+ * everything set on it stays sharp. `rim` is drawn into the lit edge, `children`
+ * onto the face.
+ */
+function Pane({
+  tint,
+  frost = FROST,
+  shadow,
+  className,
+  style,
+  rim,
+  children,
+  ...props
+}: Omit<React.ComponentProps<typeof motion.div>, "children"> & {
+  tint: string
+  frost?: string
+  shadow: string
+  rim?: React.ReactNode
+  children?: React.ReactNode
+}) {
+  return (
+    <motion.div
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] transition-[box-shadow] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)]",
+        className
+      )}
+      style={{
+        backgroundColor: tint,
+        backdropFilter: frost,
+        WebkitBackdropFilter: frost,
+        boxShadow: `${BODY}, ${shadow}`,
+        ...style,
+      }}
+      {...props}
+    >
+      {children}
+      <span
+        className="absolute inset-0 overflow-hidden rounded-[inherit]"
+        style={{ backgroundImage: RING, ...RING_MASK }}
+      >
+        {rim}
+      </span>
+    </motion.div>
+  )
+}
+
+/**
+ * Light from the pointer, caught where the glass is nearest it: a soft pool
+ * on the face and a hard bright run along the rim. Drawn into the rim slot of
+ * the composer's pane, so the run is masked to the edge.
+ */
+function PointerLight({
+  x,
+  y,
+  on,
+}: {
+  x: MotionValue<number>
+  y: MotionValue<number>
+  on: MotionValue<number>
+}) {
+  const at = useMotionTemplate`${x}px ${y}px`
+  const run = useMotionTemplate`radial-gradient(16rem circle at ${at}, ${SHEEN}, transparent 62%)`
+  return (
+    <motion.span
+      className="absolute inset-0"
+      style={{ backgroundImage: run, opacity: on }}
+    />
+  )
+}
+
+/**
+ * A glint of light that runs across the glass once, when a prompt is sent. Two
+ * of it are drawn: a soft band on the face, and a bright one in the rim, which
+ * is the one that shows on milk glass.
+ */
+function Glint({ soft = false }: { soft?: boolean }) {
+  return (
+    <motion.span
+      className="absolute inset-y-0 left-0 w-[34%]"
+      style={{
+        backgroundImage: soft
+          ? "linear-gradient(100deg, transparent 15%, rgb(255 255 255 / 0.09) 50%, transparent 85%)"
+          : `linear-gradient(100deg, transparent 10%, ${SHEEN} 50%, transparent 90%)`,
+      }}
+      initial={{ x: "-110%" }}
+      animate={{ x: "310%" }}
+      transition={{ duration: 0.95, ease: [0.45, 0, 0.2, 1] }}
+    />
+  )
+}
+
+/* -------------------------------------------------------------------------- */
 /* Placeholder                                                                */
 /* -------------------------------------------------------------------------- */
 
@@ -2205,28 +2306,49 @@ function IdeaTray({
   const tabId = (index: number) => `${uid}-tab-${index}`
 
   return (
+    /*
+     * The clip is wider and deeper than the tray by a little, and pulls the
+     * page back up by as much, so the pane's shadow is not cut off at its
+     * sides and foot.
+     */
     <motion.div
       id={id}
       inert={!open}
       initial={false}
-      animate={{ height: open ? (height ?? "auto") : 0, opacity: open ? 1 : 0 }}
-      transition={{ height: POP, opacity: { duration: open ? 0.24 : 0.14 } }}
-      className="overflow-hidden"
+      animate={{
+        height: open ? (height ?? "auto") : 0,
+        marginBottom: open ? "-1.25rem" : "0rem",
+      }}
+      transition={{ height: POP, marginBottom: POP }}
+      className="-mx-3 overflow-hidden px-3"
     >
-      <div ref={innerRef} className="pt-3">
+      <div ref={innerRef} className="pt-3 pb-5">
         <LayoutGroup id={uid}>
-          <div
+          {/*
+           * The pane slides down out from under the composer and fades up,
+           * rather than being uncovered by the clip.
+           */}
+          <motion.div
             ref={ref}
-            className="rounded-[1.75rem] border border-border bg-card/40 p-2.5"
+            className="relative rounded-[1.75rem] p-2.5"
+            initial={false}
+            animate={
+              open
+                ? { opacity: 1, y: 0, scale: 1 }
+                : { opacity: 0, y: -14, scale: 0.97 }
+            }
+            transition={{ ...POP, opacity: { duration: open ? 0.26 : 0.14 } }}
+            style={{ transformOrigin: "50% 0%" }}
             onPointerLeave={() => setLit(null)}
           >
+            <Pane tint={glass(46)} shadow={RESTING} />
             {tabbed ? (
               <div
                 ref={tabsRef}
                 role="tablist"
                 aria-label={label}
                 onKeyDown={onTabKey}
-                className="flex [scrollbar-width:none] gap-1.5 overflow-x-auto @md:gap-2 [&::-webkit-scrollbar]:hidden"
+                className="relative -m-1 flex [scrollbar-width:none] gap-1.5 overflow-x-auto p-1 @md:gap-2 [&::-webkit-scrollbar]:hidden"
               >
                 {groups.map((item, index) => {
                   const selected = index === groupIndex
@@ -2252,11 +2374,15 @@ function IdeaTray({
                       {selected ? (
                         <motion.span
                           layoutId="tab"
-                          className="absolute inset-0 rounded-full bg-muted"
-                          transition={POP}
+                          className="absolute inset-0 rounded-full"
+                          style={RAISED}
+                          transition={LIQUID}
                         />
                       ) : (
-                        <span className="absolute inset-0 rounded-full border border-border" />
+                        <span
+                          className="absolute inset-0 rounded-full"
+                          style={{ boxShadow: `inset 0 0 0 1px ${HAIRLINE}` }}
+                        />
                       )}
                       <span className="relative flex items-center gap-2 [&_svg]:size-[1.0625rem] [&_svg]:shrink-0">
                         {item.icon}
@@ -2278,17 +2404,27 @@ function IdeaTray({
               <AnimatePresence mode="popLayout" initial={false}>
                 <motion.ul
                   key={group.value}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  initial="hidden"
+                  animate={open ? "shown" : "hidden"}
                   exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
-                  transition={{ duration: 0.28, ease: EASE }}
+                  variants={{
+                    hidden: { transition: { staggerChildren: 0.02, staggerDirection: -1 } },
+                    shown: { transition: { staggerChildren: 0.045, delayChildren: 0.05 } },
+                  }}
                   onKeyDown={onRowKey}
                   className="flex flex-col"
                 >
                   {group.ideas.map((idea, index) => {
                     const on = lit === index
                     return (
-                      <li key={`${idea.label}-${index}`}>
+                      <motion.li
+                        key={`${idea.label}-${index}`}
+                        variants={{
+                          hidden: { opacity: 0, y: 8, filter: "blur(4px)" },
+                          shown: { opacity: 1, y: 0, filter: "blur(0px)" },
+                        }}
+                        transition={{ duration: 0.36, ease: EASE }}
+                      >
                         <button
                           type="button"
                           data-idea=""
@@ -2304,7 +2440,8 @@ function IdeaTray({
                           {on ? (
                             <motion.span
                               layoutId="lit"
-                              className="absolute inset-0 rounded-2xl border border-border bg-muted/60"
+                              className="absolute inset-0 rounded-2xl"
+                              style={WELL}
                               transition={SNAP}
                             />
                           ) : null}
@@ -2325,20 +2462,20 @@ function IdeaTray({
                             aria-hidden="true"
                             strokeWidth={1.9}
                             className={cn(
-                              "relative size-4 shrink-0 transition-[opacity,translate] duration-200",
+                              "relative size-4 shrink-0 [transition:opacity_200ms_ease,translate_520ms_var(--pp-spring)]",
                               on
                                 ? "translate-x-0 opacity-100"
                                 : "-translate-x-1 opacity-0"
                             )}
                           />
                         </button>
-                      </li>
+                      </motion.li>
                     )
                   })}
                 </motion.ul>
               </AnimatePresence>
             </div>
-          </div>
+          </motion.div>
         </LayoutGroup>
       </div>
     </motion.div>
