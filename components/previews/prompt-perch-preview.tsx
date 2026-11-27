@@ -225,6 +225,20 @@ export default function PromptPerchPreview() {
         </div>
       </Panel>
 
+      <Panel
+        caption="Glass, over a canvas"
+        description="The composer is a pane of frosted glass. Docked over a page of drafts, whatever passes behind it is blurred and lifted, while the robot stands in front of it all and the light of its eyes falls on the pane."
+      >
+        <Canvas>
+          <PromptPerch
+            placeholder="Describe the next screen"
+            models={MODELS}
+            presets={STYLES}
+            presetLabel="Design style"
+          />
+        </Canvas>
+      </Panel>
+
       <div className={PAIR}>
         <Panel
           className={ALIGNED}

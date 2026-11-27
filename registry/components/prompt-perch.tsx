@@ -1992,8 +1992,8 @@ function Picker({
              * opacity under one would cut the pane off from the page it blurs.
              */}
             <Pane
-              tint={glass(74)}
-              frost="blur(28px) saturate(1.9)"
+              tint={glass(66)}
+              frost="blur(26px) saturate(1.9)"
               shadow={LIFTED}
               variants={{
                 open: { opacity: 1, transition: { duration: 0.16 } },
