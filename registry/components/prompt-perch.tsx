@@ -2917,9 +2917,10 @@ const GLOW: Record<Mood, number> = {
   listening: 1,
   thinking: 0.6,
   happy: 1,
+  content: 0.55,
   startled: 0.8,
   upset: 1,
-  drowsy: 0.08,
+  drowsy: 0.12,
 }
 
 /**
@@ -2938,7 +2939,11 @@ const GLOW: Record<Mood, number> = {
  * It moves like a thing with weight. It breathes while it waits, a lift of
  * the block too small to name; it crouches before it hops, stretches on the
  * way up and squashes on landing; and the display, being a light, lights the
- * glass under it in whatever colour its eyes are.
+ * glass under it in whatever colour its eyes are, flickering with a voice.
+ * Asleep, its eyes and that light breathe together, slowly, like a sleeping
+ * laptop's; woken, it starts and blinks twice. It nods at a choice, and a
+ * pointer left resting on its face is a hand on its head: it closes its eyes
+ * and leans from side to side into it.
  *
  * The display is a `.dark` theme island, so the hues on it read the dark
  * theme's values on any page — lit colours on black glass. Its eyes are drawn
@@ -2975,6 +2980,8 @@ const Perch = React.memo(function Perch({
   /** Positive squashes the block onto the edge, negative stretches it up. */
   const squash = useMotionValue(0)
   const breath = useMotionValue(0)
+  /** The sleep light: how much of the display's light is let through, 0 to 1. */
+  const lamp = useMotionValue(1)
   const hidden = peek && !still
   const rise = useMotionValue(hidden ? EDGE + DEPTH : 0)
   const reach = useMotionValue(hidden ? 0 : 1)
@@ -3018,8 +3025,9 @@ const Perch = React.memo(function Perch({
     [reach, squash],
     (v: number[]) => (v[0] ?? 0) * (1 - Math.max(0, v[1] ?? 0) * 1.2)
   )
-  /* The light on the glass follows the eyes across the display. */
+  /* The light on the glass follows the eyes across the display, and sleeps with them. */
   const glowX = useTransform(sx, (v) => `${v * 1.4}em`)
+  const glowOn = useTransform([reach, lamp], (v: number[]) => (v[0] ?? 0) * (v[1] ?? 1))
 
   /*
    * The climb. The grips come over the edge first and take hold, then the
@@ -3079,22 +3087,76 @@ const Perch = React.memo(function Perch({
     return () => sink.stop()
   }, [still, mood, droop])
 
-  /* Breathing, while it waits: the block lifts and settles, slowly. */
+  /*
+   * Breathing, while it waits: the block lifts and settles, slowly. Asleep it
+   * breathes slower still, and the display's light breathes with it — dimming
+   * on each breath in and coming back on each breath out — once it has nodded
+   * all the way off.
+   */
   React.useEffect(() => {
     if (still) {
       breath.set(0)
+      lamp.set(1)
       return
     }
-    const waiting = mood === "idle" || mood === "attentive"
+    const asleep = mood === "drowsy"
+    const waiting = mood === "idle" || mood === "attentive" || asleep
     const breathe = waiting
       ? animate(breath, [0, 1, 0], {
-          duration: 4.2,
+          duration: asleep ? SLEEP_BREATH : 4.2,
           ease: "easeInOut",
           repeat: Infinity,
+          delay: asleep ? 1.6 : 0,
         })
       : animate(breath, 0, { duration: 0.5, ease: "easeOut" })
-    return () => breathe.stop()
-  }, [still, mood, breath])
+    const glow = asleep
+      ? animate(lamp, [1, 0.22, 1], {
+          duration: SLEEP_BREATH,
+          ease: "easeInOut",
+          repeat: Infinity,
+          delay: 1.6,
+        })
+      : animate(lamp, 1, { duration: 0.3, ease: "easeOut" })
+    return () => {
+      breathe.stop()
+      glow.stop()
+    }
+  }, [still, mood, breath, lamp])
+
+  /*
+   * Waking. Coming out of sleep into anything but a start or a hop of its own,
+   * it jolts up off the edge and blinks twice, the way someone does who was
+   * not quite asleep.
+   */
+  const lastMood = React.useRef(mood)
+  React.useEffect(() => {
+    const was = lastMood.current
+    lastMood.current = mood
+    if (still || was !== "drowsy" || mood === "drowsy") return
+    const flutter = animate(blink, [1, 0.1, 1, 0.1, 1], {
+      duration: 0.5,
+      times: [0, 0.2, 0.45, 0.65, 1],
+      ease: "easeInOut",
+    })
+    if (mood === "happy" || mood === "startled" || mood === "upset") {
+      return () => flutter.stop()
+    }
+    const up = animate(hop, [0, -0.34, 0], {
+      duration: 0.46,
+      times: [0, 0.35, 1],
+      ease: ["easeOut", "easeIn"],
+    })
+    const give = animate(squash, [0, -0.05, 0.04, 0], {
+      duration: 0.5,
+      times: [0, 0.35, 0.8, 1],
+      ease: "easeInOut",
+    })
+    return () => {
+      flutter.stop()
+      up.stop()
+      give.stop()
+    }
+  }, [still, mood, blink, hop, squash])
 
   /* Blinks, now and then — sometimes twice. */
   React.useEffect(() => {
