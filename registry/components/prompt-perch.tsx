@@ -2171,6 +2171,36 @@ function Picker({
   }
 
   const shown = selected?.label ?? label
+  const icon = selected?.icon ?? leading
+
+  /*
+   * The trigger's width is kept, by an observer, as it was last laid out; when
+   * the choice changes the new width is measured and the pill is played to it
+   * from the old one.
+   */
+  const width = React.useRef(0)
+  const flow = React.useRef<Animation | null>(null)
+  React.useEffect(() => {
+    const trigger = triggerRef.current
+    if (!trigger) return
+    const observer = new ResizeObserver(() => {
+      width.current = trigger.offsetWidth
+    })
+    observer.observe(trigger)
+    return () => observer.disconnect()
+  }, [])
+  React.useLayoutEffect(() => {
+    const trigger = triggerRef.current
+    const from = width.current
+    if (!trigger || !from || still) return
+    flow.current?.cancel()
+    const to = trigger.offsetWidth
+    if (Math.abs(to - from) < 1) return
+    flow.current = trigger.animate([{ width: `${from}px` }, { width: `${to}px` }], {
+      duration: 520,
+      easing: SPRING_EASE,
+    })
+  }, [shown, still])
 
   return (
     <div ref={wrapRef} className="relative min-w-0">
@@ -2191,25 +2221,49 @@ function Picker({
         }}
         className={cn(
           CONTROL,
-          "max-w-full min-w-0",
+          "relative max-w-full min-w-0 overflow-hidden",
           variant === "outline"
             ? cn(PILL, "px-3.5 @md:px-4")
             : "px-2.5 text-foreground hover:bg-(--pp-pill-hover) @md:px-3",
           open && "bg-(--pp-pill-hover)"
         )}
       >
-        {(selected?.icon ?? leading) ? (
-          <span className="grid shrink-0 place-items-center [&_svg]:size-4">
-            {selected?.icon ?? leading}
-          </span>
-        ) : null}
+        <AnimatePresence mode="popLayout" initial={false}>
+          {icon ? (
+            <motion.span
+              key={selected?.icon ? selected.value : "leading"}
+              className="grid shrink-0 place-items-center [&_svg]:size-4"
+              initial={{ opacity: 0, scale: 0.4, rotate: -30, filter: "blur(3px)" }}
+              animate={{ opacity: 1, scale: 1, rotate: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, scale: 0.4, rotate: 30, filter: "blur(3px)" }}
+              transition={{
+                ...MENU,
+                opacity: { duration: 0.18 },
+                filter: { duration: 0.2 },
+              }}
+            >
+              {icon}
+            </motion.span>
+          ) : null}
+        </AnimatePresence>
         <span
           className={cn(
-            "min-w-0 truncate",
+            "relative flex min-w-0 overflow-hidden",
             variant === "ghost" ? "@max-xl:hidden" : "max-w-[6.5rem] @md:max-w-[10rem]"
           )}
         >
-          {shown}
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.span
+              key={shown}
+              className="block min-w-0 truncate"
+              initial={{ y: "85%", opacity: 0, filter: "blur(3px)" }}
+              animate={{ y: "0%", opacity: 1, filter: "blur(0px)" }}
+              exit={{ y: "-85%", opacity: 0, filter: "blur(3px)" }}
+              transition={{ duration: 0.42, ease: EASE }}
+            >
+              {shown}
+            </motion.span>
+          </AnimatePresence>
         </span>
         <ChevronDown
           aria-hidden="true"
@@ -2356,17 +2410,21 @@ const ACTION_LABEL: Record<Action, string> = {
  * rather than sliding, so the change reads as the same button changing its
  * mind, and the capsule under them swells and settles as they do, a drop of
  * tinted glass taking the new shape. It is lit like the rest of the glass: a
- * bright lip along the top, a sheen fading down its face.
+ * bright lip along the top, a sheen fading down its face. When a prompt goes,
+ * its arrow goes with it — up and out through the top of the capsule.
  */
 function ActionButton({
   action,
   disabled,
   still,
+  launch,
   onClick,
 }: {
   action: Action
   disabled: boolean
   still: boolean
+  /** Counts the prompts sent. */
+  launch: number
   onClick: () => void
 }) {
   const glyph =
@@ -2376,13 +2434,23 @@ function ActionButton({
         ? "voice"
         : "send"
 
-  /* The capsule swells on a change of job, not on the first paint. */
+  /* The capsule swells on a change of job or a send, not on the first paint. */
   const [shown, setShown] = React.useState(glyph)
+  const [launched, setLaunched] = React.useState(launch)
   const [swell, setSwell] = React.useState(0)
-  if (shown !== glyph) {
+  if (shown !== glyph || launched !== launch) {
     setShown(glyph)
+    setLaunched(launch)
     setSwell((count) => count + 1)
   }
+
+  /*
+   * Each arrow belongs to one send, so sending replaces it. The arrow leaving
+   * knows which send it belonged to; told by the presence that a later one has
+   * happened, it flies out rather than fading.
+   */
+  const key = glyph === "send" ? `send-${launch}` : glyph
+  const mine = launch
 
   return (
     <button
@@ -2409,24 +2477,54 @@ function ActionButton({
         animate={{ scaleX: 1, scaleY: 1 }}
         transition={{ type: "spring", visualDuration: 0.42, bounce: 0.5 }}
       />
-      <AnimatePresence initial={false} mode="popLayout">
-        <motion.span
-          key={glyph}
-          className="relative grid place-items-center"
-          initial={{ opacity: 0, scale: 0.55, filter: "blur(4px)" }}
-          animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-          exit={{ opacity: 0, scale: 0.55, filter: "blur(4px)" }}
-          transition={{ duration: 0.22, ease: EASE }}
-        >
-          {glyph === "stop" ? (
-            <span className="size-3 rounded-[3px] bg-current" />
-          ) : glyph === "voice" ? (
-            <VoiceBars live={action === "listening"} still={still} />
-          ) : (
-            <ArrowUp className="size-[1.1875rem]" strokeWidth={2.25} />
-          )}
-        </motion.span>
-      </AnimatePresence>
+      <span className="absolute inset-0 grid place-items-center overflow-hidden rounded-full">
+        <AnimatePresence initial={false} mode="popLayout" custom={launch}>
+          <motion.span
+            key={key}
+            className="relative grid place-items-center"
+            initial="enter"
+            animate="shown"
+            exit="leave"
+            variants={{
+              enter: { opacity: 0, scale: 0.55, y: 0, filter: "blur(4px)" },
+              shown: {
+                opacity: 1,
+                scale: 1,
+                y: 0,
+                filter: "blur(0px)",
+                transition: { duration: 0.22, ease: EASE },
+              },
+              leave: (latest: number) =>
+                latest !== mine && glyph === "send" && !still
+                  ? {
+                      opacity: [1, 1, 0],
+                      y: [0, 3, -30],
+                      scale: [1, 0.92, 0.86],
+                      filter: ["blur(0px)", "blur(0px)", "blur(2px)"],
+                      transition: {
+                        duration: 0.42,
+                        times: [0, 0.22, 1],
+                        ease: ["easeOut", [0.55, 0, 0.9, 0.4]],
+                      },
+                    }
+                  : {
+                      opacity: 0,
+                      scale: 0.55,
+                      filter: "blur(4px)",
+                      transition: { duration: 0.22, ease: EASE },
+                    },
+            }}
+          >
+            {glyph === "stop" ? (
+              <span className="size-3 rounded-[3px] bg-current" />
+            ) : glyph === "voice" ? (
+              <VoiceBars live={action === "listening"} still={still} />
+            ) : (
+              <ArrowUp className="size-[1.1875rem]" strokeWidth={2.25} />
+            )}
+          </motion.span>
+        </AnimatePresence>
+      </span>
     </button>
   )
 }
@@ -2514,6 +2612,13 @@ function IdeaTray({
   const [tab, setTab] = React.useState(groups[0]?.value ?? "")
   const [lit, setLit] = React.useState<number | null>(null)
   const [height, setHeight] = React.useState<number | null>(null)
+  /** Which way the last change of tab went, so the ideas slide in from that side. */
+  const [direction, setDirection] = React.useState(0)
+  const [wasOpen, setWasOpen] = React.useState(open)
+  if (wasOpen !== open) {
+    setWasOpen(open)
+    setDirection(0)
+  }
   const innerRef = React.useRef<HTMLDivElement>(null)
   const tabsRef = React.useRef<HTMLDivElement>(null)
 
