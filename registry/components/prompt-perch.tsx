@@ -143,6 +143,8 @@ type Mood =
   | "listening"
   | "thinking"
   | "happy"
+  /** A pointer resting on its display: it closes its eyes and leans into it. */
+  | "content"
   | "startled"
   | "upset"
   | "drowsy"
@@ -337,6 +339,7 @@ const EYES: Record<
   listening: { scaleX: 1, scaleY: 1, tilt: 0, dim: 1 },
   thinking: { scaleX: 1, scaleY: 0.34, tilt: 0, dim: 1 },
   happy: { scaleX: 1, scaleY: 0.25, tilt: 0, dim: 0 },
+  content: { scaleX: 1, scaleY: 0.25, tilt: 0, dim: 0 },
   startled: { scaleX: 1.25, scaleY: 1.17, tilt: 0, dim: 1 },
   upset: { scaleX: 1.04, scaleY: 0.56, tilt: 16, dim: 1 },
   drowsy: { scaleX: 1, scaleY: 0.34, tilt: 0, dim: 0.45 },
@@ -357,6 +360,14 @@ const ICON = "size-[1.125rem] shrink-0"
 const MENU = { type: "spring", visualDuration: 0.36, bounce: 0.24 } as const
 /** The chosen tab's bubble slides with a little more give than the rest. */
 const LIQUID = { type: "spring", visualDuration: 0.42, bounce: 0.3 } as const
+
+/** Where the glass is pressed it takes the light — brighter on smoked glass, a dimple on milk. */
+const PRESS = "color-mix(in oklab, var(--foreground) 8%, transparent)"
+/** The light that runs round the rim while the prompt is worked on. */
+const COMET = "color-mix(in oklab, var(--foreground) 62%, transparent)"
+const COMET_FAINT = "color-mix(in oklab, var(--foreground) 26%, transparent)"
+/** How long the sleep light takes to breathe in and out: about twelve breaths a minute. */
+const SLEEP_BREATH = 5
 
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                    */
@@ -396,6 +407,16 @@ function useControllable<T>(
 }
 
 const clamp = (n: number, min = -1, max = 1) => Math.min(max, Math.max(min, n))
+
+/**
+ * Where a pointer event fell on an element, in the element's own layout
+ * pixels — undoing any transform above it, a scaled thumbnail or a zoom.
+ */
+function pointIn(element: HTMLElement, event: { clientX: number; clientY: number }) {
+  const box = element.getBoundingClientRect()
+  const scale = element.offsetWidth > 0 ? box.width / element.offsetWidth : 1
+  return { x: (event.clientX - box.left) / scale, y: (event.clientY - box.top) / scale }
+}
 
 function centreOf(element: Element): Point {
   const box = element.getBoundingClientRect()
@@ -567,6 +588,8 @@ interface Gaze {
   attend: (target: Element | Point | null | undefined) => void
   attendCaret: () => void
   nodOnce: () => void
+  /** Two nods, for a choice made — a style, a model, a file taken. */
+  agree: () => void
   /** An idle glance a little way off, and back. */
   glance: () => void
   setMode: (mode: GazeMode, animated: boolean) => void
@@ -668,6 +691,17 @@ function useGaze(
     animate(nod, [0, 0.12, 0], { duration: 0.24, ease: "easeOut" })
   }, [enabled, nod])
 
+  const agree = React.useCallback(() => {
+    if (!enabled) return
+    /* Keystroke nods hold off until this one is done, so it is not cut short. */
+    lastNod.current = performance.now() + 500
+    animate(nod, [0, 0.26, 0.02, 0.18, 0], {
+      duration: 0.66,
+      times: [0, 0.22, 0.5, 0.7, 1],
+      ease: "easeInOut",
+    })
+  }, [enabled, nod])
+
   const glance = React.useCallback(() => {
     if (!enabled || locked.current || performance.now() - last.current < 1600) return
     const base = rest()
@@ -746,10 +780,11 @@ function useGaze(
       attend,
       attendCaret,
       nodOnce,
+      agree,
       glance,
       setMode,
     }),
-    [gx, gy, nod, drowsy, attend, attendCaret, nodOnce, glance, setMode]
+    [gx, gy, nod, drowsy, attend, attendCaret, nodOnce, agree, glance, setMode]
   )
 }
 
@@ -884,11 +919,28 @@ export function PromptPerch({
   const [live, setLive] = React.useState("")
   /** Counts the prompts sent: each one runs a glint of light across the glass. */
   const [glint, setGlint] = React.useState(0)
+  /** The prompt just sent, lifting out of the field as the field empties. */
+  const [sent, setSent] = React.useState<{
+    id: number
+    text: string
+    height: number
+    scroll: number
+  } | null>(null)
+  /** Where the glass was last pressed, for the light that blooms there. */
+  const [press, setPress] = React.useState<{ id: number; x: number; y: number } | null>(
+    null
+  )
+  /** A pointer has rested on the robot's display. */
+  const [petted, setPetted] = React.useState(false)
+  /** The field's height when a prompt left it, so it can close up rather than jump. */
+  const shrinkFrom = React.useRef(0)
 
   /* Where the pointer is over the composer, for the light it catches on the rim. */
   const lightX = useMotionValue(0)
   const lightY = useMotionValue(0)
   const lightOn = useSpring(0, { stiffness: 220, damping: 32 })
+  /* The composer's own shake, for a file turned away — the way a wrong password is. */
+  const jolt = useMotionValue(0)
 
   /* The work finishing is worth a hop: noticed during render, not in an effect. */
   const [wasBusy, setWasBusy] = React.useState(busy)
@@ -908,7 +960,7 @@ export function PromptPerch({
 
   const enabled = companion && !still
   const gaze = useGaze(fieldRef, enabled)
-  const { attend, attendCaret, nodOnce, glance, setMode } = gaze
+  const { attend, attendCaret, nodOnce, agree, glance, setMode, head } = gaze
 
   const mood: Mood =
     flash?.mood ??
@@ -918,11 +970,13 @@ export function PromptPerch({
         ? "listening"
         : busy
           ? "thinking"
-          : gaze.drowsy && !focused
-            ? "drowsy"
-            : focused
-              ? "attentive"
-              : "idle")
+          : petted && enabled
+            ? "content"
+            : gaze.drowsy && !focused
+              ? "drowsy"
+              : focused
+                ? "attentive"
+                : "idle")
 
   const say = React.useCallback(
     (text: string) => setLive((previous) => (previous === text ? `${text} ` : text)),
@@ -939,18 +993,43 @@ export function PromptPerch({
     )
   }, [enabled, mood, setMode])
 
-  /* The pointer, while it is anywhere near the component. */
+  /*
+   * The pointer, while it is anywhere near the component. A pointer that
+   * comes to rest on the robot's display, and stays a moment, is a hand on
+   * its head: it closes its eyes and leans into it until the pointer goes.
+   */
   React.useEffect(() => {
     if (!enabled) return
     let frame = 0
     let latest: Point | null = null
+    let fine = false
+    let resting = 0
+    let pet = false
+    const setPet = (next: boolean) => {
+      window.clearTimeout(resting)
+      resting = 0
+      if (pet === next) return
+      pet = next
+      setPetted(next)
+    }
     const onMove = (event: PointerEvent) => {
       latest = { x: event.clientX, y: event.clientY }
+      fine = event.pointerType !== "touch"
       if (frame) return
       frame = requestAnimationFrame(() => {
         frame = 0
         const root = rootRef.current
         if (!root || !latest) return
+        const face = head.current?.getBoundingClientRect()
+        const over =
+          fine &&
+          face !== undefined &&
+          latest.x > face.left - 6 &&
+          latest.x < face.right + 6 &&
+          latest.y > face.top - 6 &&
+          latest.y < face.bottom + 6
+        if (!over) setPet(false)
+        else if (!pet && !resting) resting = window.setTimeout(() => setPet(true), 420)
         const box = root.getBoundingClientRect()
         const near = 140
         if (
@@ -964,12 +1043,17 @@ export function PromptPerch({
         attend(latest)
       })
     }
+    const onLeave = () => setPet(false)
     window.addEventListener("pointermove", onMove, { passive: true })
+    document.documentElement.addEventListener("pointerleave", onLeave)
     return () => {
       window.removeEventListener("pointermove", onMove)
+      document.documentElement.removeEventListener("pointerleave", onLeave)
       cancelAnimationFrame(frame)
+      window.clearTimeout(resting)
+      setPetted(false)
     }
-  }, [enabled, attend])
+  }, [enabled, attend, head])
 
   /* Idle glances, every few seconds, while nothing else is going on. */
   React.useEffect(() => {
@@ -1012,8 +1096,21 @@ export function PromptPerch({
     field.style.overflowY = field.scrollHeight > max ? "auto" : "hidden"
   }, [maxRows])
 
+  /*
+   * When a long prompt is sent the field closes up behind it rather than
+   * jumping: it is fitted to its new, empty self, and then played down to
+   * that from the height it had.
+   */
   React.useLayoutEffect(() => {
     fit()
+    const from = shrinkFrom.current
+    shrinkFrom.current = 0
+    const field = fieldRef.current
+    if (!from || !field || field.offsetHeight >= from) return
+    field.animate([{ height: `${from}px` }, { height: `${field.offsetHeight}px` }], {
+      duration: 460,
+      easing: "cubic-bezier(0.32, 0.72, 0, 1)",
+    })
   }, [value, fit])
 
   React.useEffect(() => {
@@ -1087,6 +1184,7 @@ export function PromptPerch({
     }
     if (taken.length > 0) {
       setFiles([...files, ...taken])
+      if (rejected.length === 0) agree()
       say(
         taken.length === 1
           ? `Attached ${taken[0]!.name}`
@@ -1096,6 +1194,9 @@ export function PromptPerch({
     if (rejected.length > 0) {
       onFilesReject?.(rejected)
       setFlash({ mood: "upset" })
+      if (!still) {
+        animate(jolt, [0, -9, 8, -5, 3, -1, 0], { duration: 0.5, ease: "easeOut" })
+      }
       say(
         rejected.length === 1
           ? `Could not attach ${rejected[0]!.name}`
@@ -1138,6 +1239,16 @@ export function PromptPerch({
     setFlash({ mood: "happy" })
     setGlint((count) => count + 1)
     say("Sent")
+    const field = fieldRef.current
+    if (clearOnSubmit && field && value.length > 0 && !still) {
+      shrinkFrom.current = field.offsetHeight
+      setSent({
+        id: glint + 1,
+        text: value,
+        height: field.offsetHeight,
+        scroll: field.scrollTop,
+      })
+    }
     if (clearOnSubmit) {
       setValue("")
       if (files.length > 0) setFiles([])
@@ -1151,6 +1262,15 @@ export function PromptPerch({
       onListeningChange?.(!listening)
       say(listening ? "Stopped listening" : "Listening")
     }
+  }
+
+  const choosePreset = (next: string | null) => {
+    setPreset(next)
+    agree()
+  }
+  const chooseModel = (next: string | null) => {
+    setModel(next)
+    agree()
   }
 
   const toggleTray = () => {
@@ -1240,27 +1360,29 @@ export function PromptPerch({
             </div>
           ) : null}
 
-          <div
+          <motion.div
             ref={boxRef}
             className={cn(
               "relative z-10 rounded-[1.75rem] p-2.5",
               title ? "mt-3" : undefined,
               disabled && "opacity-60"
             )}
+            style={{ x: jolt }}
             onMouseDown={(event) => {
               if (event.target !== event.currentTarget || disabled) return
               event.preventDefault()
               fieldRef.current?.focus()
             }}
+            onPointerDown={(event) => {
+              if (still || disabled || event.target === fieldRef.current) return
+              const at = pointIn(event.currentTarget, event)
+              setPress({ id: event.timeStamp, ...at })
+            }}
             onPointerMove={(event) => {
               if (still || event.pointerType === "touch") return
-              const box = event.currentTarget.getBoundingClientRect()
-              const scale =
-                event.currentTarget.offsetWidth > 0
-                  ? box.width / event.currentTarget.offsetWidth
-                  : 1
-              lightX.set((event.clientX - box.left) / scale)
-              lightY.set((event.clientY - box.top) / scale)
+              const at = pointIn(event.currentTarget, event)
+              lightX.set(at.x)
+              lightY.set(at.y)
               lightOn.set(1)
             }}
             onPointerLeave={() => lightOn.set(0)}
@@ -1273,15 +1395,19 @@ export function PromptPerch({
             <Pane
               tint={glass(62)}
               shadow={focused ? LIFTED : FLOAT}
+              lit={focused}
               className="z-[1]"
               rim={
                 <>
                   <PointerLight x={lightX} y={lightY} on={lightOn} />
                   {glint > 0 && !still ? <Glint key={glint} /> : null}
+                  {press ? <Bloom key={press.id} {...press} rim /> : null}
+                  <AnimatePresence>{busy && !still ? <Orbit /> : null}</AnimatePresence>
                 </>
               }
             >
               {glint > 0 && !still ? <Glint key={glint} soft /> : null}
+              {press ? <Bloom key={press.id} {...press} /> : null}
             </Pane>
 
             {companion ? (
@@ -1304,10 +1430,36 @@ export function PromptPerch({
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.98 }}
                   transition={{ opacity: { duration: 0.18 }, scale: POP }}
-                  className="pointer-events-none absolute inset-1.5 z-20 flex items-center justify-center rounded-[1.4rem] border-[1.5px] border-dashed border-info/70 bg-info-soft/90 text-[0.9375rem] font-medium tracking-[-0.012em] text-info"
+                  className="pointer-events-none absolute inset-1.5 z-20 flex items-center justify-center rounded-[1.4rem] bg-info-soft/90 text-[0.9375rem] font-medium tracking-[-0.012em] text-info"
                 >
-                  <span className="flex items-center gap-2">
-                    <Paperclip className={ICON} strokeWidth={1.9} />
+                  {/* The edge marches, so the drop zone reads as live rather than drawn. */}
+                  <svg className="absolute inset-0 size-full overflow-visible text-info/70">
+                    <motion.rect
+                      width="100%"
+                      height="100%"
+                      rx="22"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.5}
+                      strokeDasharray="6 6"
+                      animate={still ? undefined : { strokeDashoffset: [0, -24] }}
+                      transition={{ duration: 1.1, ease: "linear", repeat: Infinity }}
+                    />
+                  </svg>
+                  <span className="relative flex items-center gap-2">
+                    <motion.span
+                      className="grid"
+                      animate={
+                        still ? undefined : { y: [0, -3, 0], rotate: [0, -8, 0] }
+                      }
+                      transition={{
+                        duration: 1.1,
+                        ease: "easeInOut",
+                        repeat: Infinity,
+                      }}
+                    >
+                      <Paperclip className={ICON} strokeWidth={1.9} />
+                    </motion.span>
                     Drop to attach
                   </span>
                 </motion.div>
@@ -1321,6 +1473,36 @@ export function PromptPerch({
                 paused={focused || value.length > 0}
                 still={still}
               />
+              {/*
+               * The prompt that was just sent, lifting up out of the field and
+               * out of focus as it goes — the field is already empty under it.
+               */}
+              {sent ? (
+                <motion.span
+                  key={sent.id}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 overflow-hidden"
+                  style={{ height: sent.height, transformOrigin: "0% 0%" }}
+                  initial={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+                  animate={{ opacity: 0, y: -26, scale: 0.97, filter: "blur(7px)" }}
+                  transition={{
+                    duration: 0.56,
+                    ease: EASE,
+                    opacity: { duration: 0.5, ease: [0.5, 0, 0.8, 0.6] },
+                  }}
+                  onAnimationComplete={() => setSent(null)}
+                >
+                  <span
+                    className={cn(
+                      "block break-words whitespace-pre-wrap text-foreground",
+                      TEXT
+                    )}
+                    style={{ marginTop: -sent.scroll }}
+                  >
+                    {sent.text}
+                  </span>
+                </motion.span>
+              ) : null}
               <textarea
                 ref={fieldRef}
                 name={name}
@@ -1387,9 +1569,24 @@ export function PromptPerch({
               </span>
             </div>
 
-            {files.length > 0 ? (
-              <FileChips files={files} disabled={disabled} onRemove={removeFile} />
-            ) : null}
+            {/*
+             * The row of chips opens and closes rather than appearing, so the
+             * controls under it glide; on a send it lifts away with the text.
+             */}
+            <AnimatePresence initial={false}>
+              {files.length > 0 ? (
+                <motion.div
+                  key="files"
+                  className="relative z-[2]"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1, y: 0, filter: "blur(0px)" }}
+                  exit={{ height: 0, opacity: 0, y: -18, filter: "blur(6px)" }}
+                  transition={{ height: POP, duration: 0.3, ease: EASE }}
+                >
+                  <FileChips files={files} disabled={disabled} onRemove={removeFile} />
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
 
             <div className="relative z-[2] flex items-center justify-between gap-2 pt-1.5">
               <div className="flex min-w-0 items-center gap-1.5 @md:gap-2">
@@ -1424,9 +1621,10 @@ export function PromptPerch({
                     label={presetLabel}
                     options={presets}
                     value={preset}
-                    onChange={setPreset}
+                    onChange={choosePreset}
                     clearable
                     disabled={disabled}
+                    still={still}
                     variant="outline"
                     align="start"
                     attend={attend}
@@ -1460,8 +1658,9 @@ export function PromptPerch({
                     label="Model"
                     options={models}
                     value={model}
-                    onChange={setModel}
+                    onChange={chooseModel}
                     disabled={disabled}
+                    still={still}
                     variant="ghost"
                     align="end"
                     leading={<Spark className="size-4" />}
@@ -1472,11 +1671,12 @@ export function PromptPerch({
                   action={action}
                   disabled={disabled || (action === "stop" && !onStop)}
                   still={still}
+                  launch={glint}
                   onClick={handleAction}
                 />
               </div>
             </div>
-          </div>
+          </motion.div>
 
           {hasIdeas ? (
             <IdeaTray
@@ -1513,12 +1713,14 @@ export function PromptPerch({
  * background because a backdrop filter blurs only what is painted before it:
  * as a sibling it blurs the page and, on the composer, the robot's body, while
  * everything set on it stays sharp. `rim` is drawn into the lit edge, `children`
- * onto the face.
+ * onto the face, and `lit` brightens the edge — the composer's, while it has
+ * focus.
  */
 function Pane({
   tint,
   frost = FROST,
   shadow,
+  lit,
   className,
   style,
   rim,
@@ -1528,6 +1730,7 @@ function Pane({
   tint: string
   frost?: string
   shadow: string
+  lit?: boolean
   rim?: React.ReactNode
   children?: React.ReactNode
 }) {
@@ -1549,12 +1752,85 @@ function Pane({
     >
       {children}
       <span
-        className="absolute inset-0 overflow-hidden rounded-[inherit]"
-        style={{ backgroundImage: RING, ...RING_MASK }}
-      >
-        {rim}
-      </span>
+        className="absolute inset-0 rounded-[inherit] transition-opacity duration-500"
+        style={{
+          backgroundImage: RING,
+          ...RING_MASK,
+          opacity: lit === false ? 0.7 : 1,
+        }}
+      />
+      {rim ? (
+        <span
+          className="absolute inset-0 overflow-hidden rounded-[inherit]"
+          style={RING_MASK}
+        >
+          {rim}
+        </span>
+      ) : null}
     </motion.div>
+  )
+}
+
+/**
+ * The light where the glass was pressed, blooming out from the point and
+ * gone: a soft pool on the face, and a bright run on the rim when the press
+ * was near enough the edge to reach it.
+ */
+function Bloom({ x, y, rim = false }: Point & { rim?: boolean }) {
+  const size = rim ? 260 : 300
+  return (
+    <motion.span
+      className="absolute rounded-full"
+      style={{
+        left: x - size / 2,
+        top: y - size / 2,
+        width: size,
+        height: size,
+        backgroundImage: `radial-gradient(closest-side, ${rim ? SHEEN : PRESS}, transparent)`,
+      }}
+      initial={{ opacity: 1, scale: 0.2 }}
+      animate={{ opacity: 0, scale: 1 }}
+      transition={{
+        scale: { duration: 0.8, ease: EASE },
+        opacity: { duration: 0.8, ease: [0.4, 0, 0.7, 0.4] },
+      }}
+    />
+  )
+}
+
+/**
+ * While the prompt is worked on, light runs round the rim — a long bright
+ * stroke and a fainter one opposite it, each riding the pane's own outline at
+ * an even speed, corners and all, and turning to follow it.
+ */
+function Orbit() {
+  return (
+    <motion.span
+      className="absolute inset-0"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.4 }}
+    >
+      {[
+        { from: 0, ink: COMET, length: 220 },
+        { from: 50, ink: COMET_FAINT, length: 140 },
+      ].map(({ from, ink, length }) => (
+        <motion.span
+          key={from}
+          className="absolute top-0 left-0"
+          style={{
+            width: length,
+            height: 36,
+            offsetPath: "inset(0 round 1.75rem)",
+            backgroundImage: `radial-gradient(closest-side, ${ink}, transparent)`,
+          }}
+          initial={{ offsetDistance: `${from}%` }}
+          animate={{ offsetDistance: `${from + 100}%` }}
+          transition={{ duration: 3.4, ease: "linear", repeat: Infinity }}
+        />
+      ))}
+    </motion.span>
   )
 }
 
@@ -1641,7 +1917,8 @@ function Placeholder({
       className={cn(
         "pointer-events-none absolute inset-x-0 top-0 flex overflow-hidden text-muted-foreground",
         TEXT,
-        hidden && "opacity-0"
+        /* It goes at once, but comes back only once a sent prompt has lifted clear. */
+        hidden ? "opacity-0" : "transition-opacity delay-200 duration-300"
       )}
     >
       <AnimatePresence mode="popLayout" initial={false}>
@@ -1772,6 +2049,10 @@ function FileChip({
  * `aria-activedescendant` — with arrows, Home and End, typeahead, Enter or
  * Space to choose, and Escape to close and hand focus back. It opens upward
  * when there is no room below.
+ *
+ * A new choice rolls into the trigger the way the placeholder turns over,
+ * and the pill flows to its new width on the same spring as a press, rather
+ * than jumping to it.
  */
 function Picker({
   label,
@@ -1780,6 +2061,7 @@ function Picker({
   onChange,
   clearable = false,
   disabled,
+  still,
   variant,
   align,
   leading,
@@ -1791,6 +2073,7 @@ function Picker({
   onChange: (value: string | null) => void
   clearable?: boolean
   disabled: boolean
+  still: boolean
   variant: "outline" | "ghost"
   align: "start" | "end"
   leading?: React.ReactNode
@@ -1898,6 +2181,36 @@ function Picker({
   }
 
   const shown = selected?.label ?? label
+  const icon = selected?.icon ?? leading
+
+  /*
+   * The trigger's width is kept, by an observer, as it was last laid out; when
+   * the choice changes the new width is measured and the pill is played to it
+   * from the old one.
+   */
+  const width = React.useRef(0)
+  const flow = React.useRef<Animation | null>(null)
+  React.useEffect(() => {
+    const trigger = triggerRef.current
+    if (!trigger) return
+    const observer = new ResizeObserver(() => {
+      width.current = trigger.offsetWidth
+    })
+    observer.observe(trigger)
+    return () => observer.disconnect()
+  }, [])
+  React.useLayoutEffect(() => {
+    const trigger = triggerRef.current
+    const from = width.current
+    if (!trigger || !from || still) return
+    flow.current?.cancel()
+    const to = trigger.offsetWidth
+    if (Math.abs(to - from) < 1) return
+    flow.current = trigger.animate([{ width: `${from}px` }, { width: `${to}px` }], {
+      duration: 520,
+      easing: SPRING_EASE,
+    })
+  }, [shown, still])
 
   return (
     <div ref={wrapRef} className="relative min-w-0">
@@ -1918,25 +2231,49 @@ function Picker({
         }}
         className={cn(
           CONTROL,
-          "max-w-full min-w-0",
+          "relative max-w-full min-w-0 overflow-hidden",
           variant === "outline"
             ? cn(PILL, "px-3.5 @md:px-4")
             : "px-2.5 text-foreground hover:bg-(--pp-pill-hover) @md:px-3",
           open && "bg-(--pp-pill-hover)"
         )}
       >
-        {(selected?.icon ?? leading) ? (
-          <span className="grid shrink-0 place-items-center [&_svg]:size-4">
-            {selected?.icon ?? leading}
-          </span>
-        ) : null}
+        <AnimatePresence mode="popLayout" initial={false}>
+          {icon ? (
+            <motion.span
+              key={selected?.icon ? selected.value : "leading"}
+              className="grid shrink-0 place-items-center [&_svg]:size-4"
+              initial={{ opacity: 0, scale: 0.4, rotate: -30, filter: "blur(3px)" }}
+              animate={{ opacity: 1, scale: 1, rotate: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, scale: 0.4, rotate: 30, filter: "blur(3px)" }}
+              transition={{
+                ...MENU,
+                opacity: { duration: 0.18 },
+                filter: { duration: 0.2 },
+              }}
+            >
+              {icon}
+            </motion.span>
+          ) : null}
+        </AnimatePresence>
         <span
           className={cn(
-            "min-w-0 truncate",
+            "relative flex min-w-0 overflow-hidden",
             variant === "ghost" ? "@max-xl:hidden" : "max-w-[6.5rem] @md:max-w-[10rem]"
           )}
         >
-          {shown}
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.span
+              key={shown}
+              className="block min-w-0 truncate"
+              initial={{ y: "85%", opacity: 0, filter: "blur(3px)" }}
+              animate={{ y: "0%", opacity: 1, filter: "blur(0px)" }}
+              exit={{ y: "-85%", opacity: 0, filter: "blur(3px)" }}
+              transition={{ duration: 0.42, ease: EASE }}
+            >
+              {shown}
+            </motion.span>
+          </AnimatePresence>
         </span>
         <ChevronDown
           aria-hidden="true"
@@ -2083,17 +2420,21 @@ const ACTION_LABEL: Record<Action, string> = {
  * rather than sliding, so the change reads as the same button changing its
  * mind, and the capsule under them swells and settles as they do, a drop of
  * tinted glass taking the new shape. It is lit like the rest of the glass: a
- * bright lip along the top, a sheen fading down its face.
+ * bright lip along the top, a sheen fading down its face. When a prompt goes,
+ * its arrow goes with it — up and out through the top of the capsule.
  */
 function ActionButton({
   action,
   disabled,
   still,
+  launch,
   onClick,
 }: {
   action: Action
   disabled: boolean
   still: boolean
+  /** Counts the prompts sent. */
+  launch: number
   onClick: () => void
 }) {
   const glyph =
@@ -2103,13 +2444,23 @@ function ActionButton({
         ? "voice"
         : "send"
 
-  /* The capsule swells on a change of job, not on the first paint. */
+  /* The capsule swells on a change of job or a send, not on the first paint. */
   const [shown, setShown] = React.useState(glyph)
+  const [launched, setLaunched] = React.useState(launch)
   const [swell, setSwell] = React.useState(0)
-  if (shown !== glyph) {
+  if (shown !== glyph || launched !== launch) {
     setShown(glyph)
+    setLaunched(launch)
     setSwell((count) => count + 1)
   }
+
+  /*
+   * Each arrow belongs to one send, so sending replaces it. The arrow leaving
+   * knows which send it belonged to; told by the presence that a later one has
+   * happened, it flies out rather than fading.
+   */
+  const key = glyph === "send" ? `send-${launch}` : glyph
+  const mine = launch
 
   return (
     <button
@@ -2136,24 +2487,54 @@ function ActionButton({
         animate={{ scaleX: 1, scaleY: 1 }}
         transition={{ type: "spring", visualDuration: 0.42, bounce: 0.5 }}
       />
-      <AnimatePresence initial={false} mode="popLayout">
-        <motion.span
-          key={glyph}
-          className="relative grid place-items-center"
-          initial={{ opacity: 0, scale: 0.55, filter: "blur(4px)" }}
-          animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-          exit={{ opacity: 0, scale: 0.55, filter: "blur(4px)" }}
-          transition={{ duration: 0.22, ease: EASE }}
-        >
-          {glyph === "stop" ? (
-            <span className="size-3 rounded-[3px] bg-current" />
-          ) : glyph === "voice" ? (
-            <VoiceBars live={action === "listening"} still={still} />
-          ) : (
-            <ArrowUp className="size-[1.1875rem]" strokeWidth={2.25} />
-          )}
-        </motion.span>
-      </AnimatePresence>
+      <span className="absolute inset-0 grid place-items-center overflow-hidden rounded-full">
+        <AnimatePresence initial={false} mode="popLayout" custom={launch}>
+          <motion.span
+            key={key}
+            className="relative grid place-items-center"
+            initial="enter"
+            animate="shown"
+            exit="leave"
+            variants={{
+              enter: { opacity: 0, scale: 0.55, y: 0, filter: "blur(4px)" },
+              shown: {
+                opacity: 1,
+                scale: 1,
+                y: 0,
+                filter: "blur(0px)",
+                transition: { duration: 0.22, ease: EASE },
+              },
+              leave: (latest: number) =>
+                latest !== mine && glyph === "send" && !still
+                  ? {
+                      opacity: [1, 1, 0],
+                      y: [0, 3, -30],
+                      scale: [1, 0.92, 0.86],
+                      filter: ["blur(0px)", "blur(0px)", "blur(2px)"],
+                      transition: {
+                        duration: 0.42,
+                        times: [0, 0.22, 1],
+                        ease: ["easeOut", [0.55, 0, 0.9, 0.4]],
+                      },
+                    }
+                  : {
+                      opacity: 0,
+                      scale: 0.55,
+                      filter: "blur(4px)",
+                      transition: { duration: 0.22, ease: EASE },
+                    },
+            }}
+          >
+            {glyph === "stop" ? (
+              <span className="size-3 rounded-[3px] bg-current" />
+            ) : glyph === "voice" ? (
+              <VoiceBars live={action === "listening"} still={still} />
+            ) : (
+              <ArrowUp className="size-[1.1875rem]" strokeWidth={2.25} />
+            )}
+          </motion.span>
+        </AnimatePresence>
+      </span>
     </button>
   )
 }
@@ -2241,6 +2622,13 @@ function IdeaTray({
   const [tab, setTab] = React.useState(groups[0]?.value ?? "")
   const [lit, setLit] = React.useState<number | null>(null)
   const [height, setHeight] = React.useState<number | null>(null)
+  /** Which way the last change of tab went, so the ideas slide in from that side. */
+  const [direction, setDirection] = React.useState(0)
+  const [wasOpen, setWasOpen] = React.useState(open)
+  if (wasOpen !== open) {
+    setWasOpen(open)
+    setDirection(0)
+  }
   const innerRef = React.useRef<HTMLDivElement>(null)
   const tabsRef = React.useRef<HTMLDivElement>(null)
 
@@ -2264,6 +2652,7 @@ function IdeaTray({
   const select = (index: number, focus: boolean) => {
     const next = groups[index]
     if (!next) return
+    if (index !== groupIndex) setDirection(index > groupIndex ? 1 : -1)
     setTab(next.value)
     setLit(null)
     if (focus)
@@ -2406,19 +2795,34 @@ function IdeaTray({
               aria-label={tabbed ? undefined : label}
               className={cn("relative", tabbed && "mt-2")}
             >
-              <AnimatePresence mode="popLayout" initial={false}>
+              {/*
+               * Opening the tray, the ideas rise into place one after another;
+               * changing tab, the old list slides off and the new one comes in
+               * from the side of the tab that was chosen.
+               */}
+              <AnimatePresence mode="popLayout" initial={false} custom={direction}>
                 <motion.ul
                   key={group.value}
+                  custom={direction}
                   initial="hidden"
                   animate={open ? "shown" : "hidden"}
-                  exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
+                  exit="gone"
                   variants={{
                     hidden: {
                       transition: { staggerChildren: 0.02, staggerDirection: -1 },
                     },
                     shown: {
-                      transition: { staggerChildren: 0.045, delayChildren: 0.05 },
+                      transition: {
+                        staggerChildren: direction ? 0.03 : 0.045,
+                        delayChildren: 0.05,
+                      },
                     },
+                    gone: (way: number) => ({
+                      opacity: 0,
+                      x: way * -28,
+                      filter: "blur(4px)",
+                      transition: { duration: 0.2, ease: EASE },
+                    }),
                   }}
                   onKeyDown={onRowKey}
                   className="flex flex-col"
@@ -2428,11 +2832,17 @@ function IdeaTray({
                     return (
                       <motion.li
                         key={`${idea.label}-${index}`}
+                        custom={direction}
                         variants={{
-                          hidden: { opacity: 0, y: 8, filter: "blur(4px)" },
-                          shown: { opacity: 1, y: 0, filter: "blur(0px)" },
+                          hidden: (way: number) => ({
+                            opacity: 0,
+                            x: way * 32,
+                            y: way ? 0 : 8,
+                            filter: "blur(4px)",
+                          }),
+                          shown: { opacity: 1, x: 0, y: 0, filter: "blur(0px)" },
                         }}
-                        transition={{ duration: 0.36, ease: EASE }}
+                        transition={{ duration: 0.4, ease: EASE }}
                       >
                         <button
                           type="button"
@@ -2444,7 +2854,7 @@ function IdeaTray({
                           onBlur={() =>
                             setLit((current) => (current === index ? null : current))
                           }
-                          className="relative flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 text-left outline-none select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none"
+                          className="relative flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 text-left outline-none select-none [transition:scale_520ms_var(--pp-spring)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:scale-[0.985] disabled:pointer-events-none motion-reduce:active:scale-100"
                         >
                           {on ? (
                             <motion.span
@@ -2517,9 +2927,10 @@ const GLOW: Record<Mood, number> = {
   listening: 1,
   thinking: 0.6,
   happy: 1,
+  content: 0.55,
   startled: 0.8,
   upset: 1,
-  drowsy: 0.08,
+  drowsy: 0.12,
 }
 
 /**
@@ -2538,7 +2949,11 @@ const GLOW: Record<Mood, number> = {
  * It moves like a thing with weight. It breathes while it waits, a lift of
  * the block too small to name; it crouches before it hops, stretches on the
  * way up and squashes on landing; and the display, being a light, lights the
- * glass under it in whatever colour its eyes are.
+ * glass under it in whatever colour its eyes are, flickering with a voice.
+ * Asleep, its eyes and that light breathe together, slowly, like a sleeping
+ * laptop's; woken, it starts and blinks twice. It nods at a choice, and a
+ * pointer left resting on its face is a hand on its head: it closes its eyes
+ * and leans from side to side into it.
  *
  * The display is a `.dark` theme island, so the hues on it read the dark
  * theme's values on any page — lit colours on black glass. Its eyes are drawn
@@ -2575,6 +2990,8 @@ const Perch = React.memo(function Perch({
   /** Positive squashes the block onto the edge, negative stretches it up. */
   const squash = useMotionValue(0)
   const breath = useMotionValue(0)
+  /** The sleep light: how much of the display's light is let through, 0 to 1. */
+  const lamp = useMotionValue(1)
   const hidden = peek && !still
   const rise = useMotionValue(hidden ? EDGE + DEPTH : 0)
   const reach = useMotionValue(hidden ? 0 : 1)
@@ -2618,8 +3035,9 @@ const Perch = React.memo(function Perch({
     [reach, squash],
     (v: number[]) => (v[0] ?? 0) * (1 - Math.max(0, v[1] ?? 0) * 1.2)
   )
-  /* The light on the glass follows the eyes across the display. */
+  /* The light on the glass follows the eyes across the display, and sleeps with them. */
   const glowX = useTransform(sx, (v) => `${v * 1.4}em`)
+  const glowOn = useTransform([reach, lamp], (v: number[]) => (v[0] ?? 0) * (v[1] ?? 1))
 
   /*
    * The climb. The grips come over the edge first and take hold, then the
@@ -2679,22 +3097,74 @@ const Perch = React.memo(function Perch({
     return () => sink.stop()
   }, [still, mood, droop])
 
-  /* Breathing, while it waits: the block lifts and settles, slowly. */
+  /*
+   * Breathing, while it waits: the block lifts and settles, slowly. Asleep it
+   * breathes slower still, and the display's light breathes with it — dimming
+   * on each breath in and coming back on each breath out — once it has nodded
+   * all the way off.
+   */
   React.useEffect(() => {
     if (still) {
       breath.set(0)
+      lamp.set(1)
       return
     }
-    const waiting = mood === "idle" || mood === "attentive"
+    const asleep = mood === "drowsy"
+    const waiting = mood === "idle" || mood === "attentive" || asleep
     const breathe = waiting
       ? animate(breath, [0, 1, 0], {
-          duration: 4.2,
+          duration: asleep ? SLEEP_BREATH : 4.2,
           ease: "easeInOut",
           repeat: Infinity,
+          delay: asleep ? 1.6 : 0,
         })
       : animate(breath, 0, { duration: 0.5, ease: "easeOut" })
-    return () => breathe.stop()
-  }, [still, mood, breath])
+    const glow = asleep
+      ? animate(lamp, [1, 0.22, 1], {
+          duration: SLEEP_BREATH,
+          ease: "easeInOut",
+          repeat: Infinity,
+          delay: 1.6,
+        })
+      : animate(lamp, 1, { duration: 0.3, ease: "easeOut" })
+    return () => {
+      breathe.stop()
+      glow.stop()
+    }
+  }, [still, mood, breath, lamp])
+
+  /*
+   * Waking. Coming out of sleep into anything but a start or a hop of its own,
+   * it jolts up off the edge and blinks twice, the way someone does who was
+   * not quite asleep.
+   */
+  const lastMood = React.useRef(mood)
+  React.useEffect(() => {
+    const was = lastMood.current
+    lastMood.current = mood
+    if (still || was !== "drowsy" || mood === "drowsy") return
+    /*
+     * Left to run out rather than stopped by the next change of mood: cut
+     * short, a blink would leave the eyes shut. Whatever comes next and moves
+     * the same values takes them over.
+     */
+    animate(blink, [1, 0.1, 1, 0.1, 1], {
+      duration: 0.5,
+      times: [0, 0.2, 0.45, 0.65, 1],
+      ease: "easeInOut",
+    })
+    if (mood === "happy" || mood === "startled" || mood === "upset") return
+    animate(hop, [0, -0.34, 0], {
+      duration: 0.46,
+      times: [0, 0.35, 1],
+      ease: ["easeOut", "easeIn"],
+    })
+    animate(squash, [0, -0.05, 0.04, 0], {
+      duration: 0.5,
+      times: [0, 0.35, 0.8, 1],
+      ease: "easeInOut",
+    })
+  }, [still, mood, blink, hop, squash])
 
   /* Blinks, now and then — sometimes twice. */
   React.useEffect(() => {
@@ -2766,6 +3236,26 @@ const Perch = React.memo(function Perch({
         ease: "easeInOut",
       })
       return () => jolt.stop()
+    }
+    if (mood === "content") {
+      /* It settles into the hand, then leans one way and the other under it. */
+      const settle = animate(squash, [0, 0.06, 0.02], {
+        duration: 0.5,
+        times: [0, 0.4, 1],
+        ease: "easeOut",
+      })
+      const sway = animate(shake, [0, 0.11, 0, -0.11, 0], {
+        duration: 2.2,
+        ease: "easeInOut",
+        repeat: Infinity,
+        delay: 0.2,
+      })
+      return () => {
+        settle.stop()
+        sway.stop()
+        animate(squash, 0, SNAP)
+        animate(shake, 0, SNAP)
+      }
     }
   }, [still, mood, hop, shake, squash])
 
@@ -2855,7 +3345,7 @@ const Perch = React.memo(function Perch({
               >
                 <motion.div
                   className="absolute inset-0 flex items-center justify-center gap-[1.5em] blur-[0.04em]"
-                  style={{ x: eyeX, y: eyeY }}
+                  style={{ x: eyeX, y: eyeY, opacity: lamp }}
                 >
                   <Eye side="left" mood={mood} blink={blink} still={still} />
                   <Eye side="right" mood={mood} blink={blink} still={still} />
@@ -2882,7 +3372,7 @@ const Perch = React.memo(function Perch({
       {/* The display's light, falling on the glass under it. */}
       <motion.div
         className="absolute inset-0 overflow-hidden rounded-[1.75rem]"
-        style={{ zIndex: 1, opacity: reach }}
+        style={{ zIndex: 1, opacity: glowOn }}
       >
         <motion.div
           className="absolute transition-[color] duration-500"
@@ -2897,8 +3387,15 @@ const Perch = React.memo(function Perch({
             x: glowX,
           }}
           initial={false}
-          animate={{ opacity: GLOW[mood] }}
-          transition={{ duration: 0.6, ease: "easeOut" }}
+          animate={{
+            opacity:
+              mood === "listening" && !still ? [0.62, 1, 0.74, 0.96, 0.62] : GLOW[mood],
+          }}
+          transition={
+            mood === "listening" && !still
+              ? { duration: 0.95, ease: "easeInOut", repeat: Infinity }
+              : { duration: 0.6, ease: "easeOut" }
+          }
         />
       </motion.div>
 
@@ -2965,7 +3462,7 @@ function Eye({
   still: boolean
 }) {
   const shape = EYES[mood]
-  const happy = mood === "happy"
+  const happy = mood === "happy" || mood === "content"
   const metering = mood === "listening" && !still
   const tilt = side === "left" ? shape.tilt : -shape.tilt
 
