@@ -143,6 +143,8 @@ type Mood =
   | "listening"
   | "thinking"
   | "happy"
+  /** A pointer resting on its display: it closes its eyes and leans into it. */
+  | "content"
   | "startled"
   | "upset"
   | "drowsy"
@@ -337,6 +339,7 @@ const EYES: Record<
   listening: { scaleX: 1, scaleY: 1, tilt: 0, dim: 1 },
   thinking: { scaleX: 1, scaleY: 0.34, tilt: 0, dim: 1 },
   happy: { scaleX: 1, scaleY: 0.25, tilt: 0, dim: 0 },
+  content: { scaleX: 1, scaleY: 0.25, tilt: 0, dim: 0 },
   startled: { scaleX: 1.25, scaleY: 1.17, tilt: 0, dim: 1 },
   upset: { scaleX: 1.04, scaleY: 0.56, tilt: 16, dim: 1 },
   drowsy: { scaleX: 1, scaleY: 0.34, tilt: 0, dim: 0.45 },
@@ -357,6 +360,13 @@ const ICON = "size-[1.125rem] shrink-0"
 const MENU = { type: "spring", visualDuration: 0.36, bounce: 0.24 } as const
 /** The chosen tab's bubble slides with a little more give than the rest. */
 const LIQUID = { type: "spring", visualDuration: 0.42, bounce: 0.3 } as const
+
+/** Where the glass is pressed it takes the light — brighter on smoked glass, a dimple on milk. */
+const PRESS = "color-mix(in oklab, var(--foreground) 8%, transparent)"
+/** The light that runs round the rim while the prompt is worked on. */
+const COMET = "color-mix(in oklab, var(--foreground) 62%, transparent)"
+/** How long the sleep light takes to breathe in and out: about twelve breaths a minute. */
+const SLEEP_BREATH = 5
 
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                    */
@@ -567,6 +577,8 @@ interface Gaze {
   attend: (target: Element | Point | null | undefined) => void
   attendCaret: () => void
   nodOnce: () => void
+  /** Two nods, for a choice made — a style, a model, a file taken. */
+  agree: () => void
   /** An idle glance a little way off, and back. */
   glance: () => void
   setMode: (mode: GazeMode, animated: boolean) => void
@@ -668,6 +680,17 @@ function useGaze(
     animate(nod, [0, 0.12, 0], { duration: 0.24, ease: "easeOut" })
   }, [enabled, nod])
 
+  const agree = React.useCallback(() => {
+    if (!enabled) return
+    /* Keystroke nods hold off until this one is done, so it is not cut short. */
+    lastNod.current = performance.now() + 500
+    animate(nod, [0, 0.26, 0.02, 0.18, 0], {
+      duration: 0.66,
+      times: [0, 0.22, 0.5, 0.7, 1],
+      ease: "easeInOut",
+    })
+  }, [enabled, nod])
+
   const glance = React.useCallback(() => {
     if (!enabled || locked.current || performance.now() - last.current < 1600) return
     const base = rest()
@@ -746,10 +769,11 @@ function useGaze(
       attend,
       attendCaret,
       nodOnce,
+      agree,
       glance,
       setMode,
     }),
-    [gx, gy, nod, drowsy, attend, attendCaret, nodOnce, glance, setMode]
+    [gx, gy, nod, drowsy, attend, attendCaret, nodOnce, agree, glance, setMode]
   )
 }
 
