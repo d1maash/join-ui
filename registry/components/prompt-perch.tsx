@@ -2642,6 +2642,7 @@ function IdeaTray({
   const select = (index: number, focus: boolean) => {
     const next = groups[index]
     if (!next) return
+    if (index !== groupIndex) setDirection(index > groupIndex ? 1 : -1)
     setTab(next.value)
     setLit(null)
     if (focus)
@@ -2784,19 +2785,34 @@ function IdeaTray({
               aria-label={tabbed ? undefined : label}
               className={cn("relative", tabbed && "mt-2")}
             >
-              <AnimatePresence mode="popLayout" initial={false}>
+              {/*
+               * Opening the tray, the ideas rise into place one after another;
+               * changing tab, the old list slides off and the new one comes in
+               * from the side of the tab that was chosen.
+               */}
+              <AnimatePresence mode="popLayout" initial={false} custom={direction}>
                 <motion.ul
                   key={group.value}
+                  custom={direction}
                   initial="hidden"
                   animate={open ? "shown" : "hidden"}
-                  exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
+                  exit="gone"
                   variants={{
                     hidden: {
                       transition: { staggerChildren: 0.02, staggerDirection: -1 },
                     },
                     shown: {
-                      transition: { staggerChildren: 0.045, delayChildren: 0.05 },
+                      transition: {
+                        staggerChildren: direction ? 0.03 : 0.045,
+                        delayChildren: 0.05,
+                      },
                     },
+                    gone: (way: number) => ({
+                      opacity: 0,
+                      x: way * -28,
+                      filter: "blur(4px)",
+                      transition: { duration: 0.2, ease: EASE },
+                    }),
                   }}
                   onKeyDown={onRowKey}
                   className="flex flex-col"
@@ -2806,11 +2822,17 @@ function IdeaTray({
                     return (
                       <motion.li
                         key={`${idea.label}-${index}`}
+                        custom={direction}
                         variants={{
-                          hidden: { opacity: 0, y: 8, filter: "blur(4px)" },
-                          shown: { opacity: 1, y: 0, filter: "blur(0px)" },
+                          hidden: (way: number) => ({
+                            opacity: 0,
+                            x: way * 32,
+                            y: way ? 0 : 8,
+                            filter: "blur(4px)",
+                          }),
+                          shown: { opacity: 1, x: 0, y: 0, filter: "blur(0px)" },
                         }}
-                        transition={{ duration: 0.36, ease: EASE }}
+                        transition={{ duration: 0.4, ease: EASE }}
                       >
                         <button
                           type="button"
@@ -2822,7 +2844,7 @@ function IdeaTray({
                           onBlur={() =>
                             setLit((current) => (current === index ? null : current))
                           }
-                          className="relative flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 text-left outline-none select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none"
+                          className="relative flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 text-left outline-none select-none [transition:scale_520ms_var(--pp-spring)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:scale-[0.985] disabled:pointer-events-none motion-reduce:active:scale-100"
                         >
                           {on ? (
                             <motion.span
