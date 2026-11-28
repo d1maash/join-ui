@@ -3133,29 +3133,27 @@ const Perch = React.memo(function Perch({
     const was = lastMood.current
     lastMood.current = mood
     if (still || was !== "drowsy" || mood === "drowsy") return
-    const flutter = animate(blink, [1, 0.1, 1, 0.1, 1], {
+    /*
+     * Left to run out rather than stopped by the next change of mood: cut
+     * short, a blink would leave the eyes shut. Whatever comes next and moves
+     * the same values takes them over.
+     */
+    animate(blink, [1, 0.1, 1, 0.1, 1], {
       duration: 0.5,
       times: [0, 0.2, 0.45, 0.65, 1],
       ease: "easeInOut",
     })
-    if (mood === "happy" || mood === "startled" || mood === "upset") {
-      return () => flutter.stop()
-    }
-    const up = animate(hop, [0, -0.34, 0], {
+    if (mood === "happy" || mood === "startled" || mood === "upset") return
+    animate(hop, [0, -0.34, 0], {
       duration: 0.46,
       times: [0, 0.35, 1],
       ease: ["easeOut", "easeIn"],
     })
-    const give = animate(squash, [0, -0.05, 0.04, 0], {
+    animate(squash, [0, -0.05, 0.04, 0], {
       duration: 0.5,
       times: [0, 0.35, 0.8, 1],
       ease: "easeInOut",
     })
-    return () => {
-      flutter.stop()
-      up.stop()
-      give.stop()
-    }
   }, [still, mood, blink, hop, squash])
 
   /* Blinks, now and then — sometimes twice. */
@@ -3228,6 +3226,26 @@ const Perch = React.memo(function Perch({
         ease: "easeInOut",
       })
       return () => jolt.stop()
+    }
+    if (mood === "content") {
+      /* It settles into the hand, then leans one way and the other under it. */
+      const settle = animate(squash, [0, 0.06, 0.02], {
+        duration: 0.5,
+        times: [0, 0.4, 1],
+        ease: "easeOut",
+      })
+      const sway = animate(shake, [0, 0.11, 0, -0.11, 0], {
+        duration: 2.2,
+        ease: "easeInOut",
+        repeat: Infinity,
+        delay: 0.2,
+      })
+      return () => {
+        settle.stop()
+        sway.stop()
+        animate(squash, 0, SNAP)
+        animate(shake, 0, SNAP)
+      }
     }
   }, [still, mood, hop, shake, squash])
 
@@ -3317,7 +3335,7 @@ const Perch = React.memo(function Perch({
               >
                 <motion.div
                   className="absolute inset-0 flex items-center justify-center gap-[1.5em] blur-[0.04em]"
-                  style={{ x: eyeX, y: eyeY }}
+                  style={{ x: eyeX, y: eyeY, opacity: lamp }}
                 >
                   <Eye side="left" mood={mood} blink={blink} still={still} />
                   <Eye side="right" mood={mood} blink={blink} still={still} />
@@ -3344,7 +3362,7 @@ const Perch = React.memo(function Perch({
       {/* The display's light, falling on the glass under it. */}
       <motion.div
         className="absolute inset-0 overflow-hidden rounded-[1.75rem]"
-        style={{ zIndex: 1, opacity: reach }}
+        style={{ zIndex: 1, opacity: glowOn }}
       >
         <motion.div
           className="absolute transition-[color] duration-500"
@@ -3359,8 +3377,15 @@ const Perch = React.memo(function Perch({
             x: glowX,
           }}
           initial={false}
-          animate={{ opacity: GLOW[mood] }}
-          transition={{ duration: 0.6, ease: "easeOut" }}
+          animate={{
+            opacity:
+              mood === "listening" && !still ? [0.62, 1, 0.74, 0.96, 0.62] : GLOW[mood],
+          }}
+          transition={
+            mood === "listening" && !still
+              ? { duration: 0.95, ease: "easeInOut", repeat: Infinity }
+              : { duration: 0.6, ease: "easeOut" }
+          }
         />
       </motion.div>
 
@@ -3427,7 +3452,7 @@ function Eye({
   still: boolean
 }) {
   const shape = EYES[mood]
-  const happy = mood === "happy"
+  const happy = mood === "happy" || mood === "content"
   const metering = mood === "listening" && !still
   const tilt = side === "left" ? shape.tilt : -shape.tilt
 
