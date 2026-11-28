@@ -365,6 +365,7 @@ const LIQUID = { type: "spring", visualDuration: 0.42, bounce: 0.3 } as const
 const PRESS = "color-mix(in oklab, var(--foreground) 8%, transparent)"
 /** The light that runs round the rim while the prompt is worked on. */
 const COMET = "color-mix(in oklab, var(--foreground) 62%, transparent)"
+const COMET_FAINT = "color-mix(in oklab, var(--foreground) 26%, transparent)"
 /** How long the sleep light takes to breathe in and out: about twelve breaths a minute. */
 const SLEEP_BREATH = 5
 
@@ -406,6 +407,16 @@ function useControllable<T>(
 }
 
 const clamp = (n: number, min = -1, max = 1) => Math.min(max, Math.max(min, n))
+
+/**
+ * Where a pointer event fell on an element, in the element's own layout
+ * pixels — undoing any transform above it, a scaled thumbnail or a zoom.
+ */
+function pointIn(element: HTMLElement, event: { clientX: number; clientY: number }) {
+  const box = element.getBoundingClientRect()
+  const scale = element.offsetWidth > 0 ? box.width / element.offsetWidth : 1
+  return { x: (event.clientX - box.left) / scale, y: (event.clientY - box.top) / scale }
+}
 
 function centreOf(element: Element): Point {
   const box = element.getBoundingClientRect()
@@ -1654,11 +1665,12 @@ export function PromptPerch({
                   action={action}
                   disabled={disabled || (action === "stop" && !onStop)}
                   still={still}
+                  launch={glint}
                   onClick={handleAction}
                 />
               </div>
             </div>
-          </div>
+          </motion.div>
 
           {hasIdeas ? (
             <IdeaTray
@@ -1695,12 +1707,14 @@ export function PromptPerch({
  * background because a backdrop filter blurs only what is painted before it:
  * as a sibling it blurs the page and, on the composer, the robot's body, while
  * everything set on it stays sharp. `rim` is drawn into the lit edge, `children`
- * onto the face.
+ * onto the face, and `lit` brightens the edge — the composer's, while it has
+ * focus.
  */
 function Pane({
   tint,
   frost = FROST,
   shadow,
+  lit,
   className,
   style,
   rim,
@@ -1710,6 +1724,7 @@ function Pane({
   tint: string
   frost?: string
   shadow: string
+  lit?: boolean
   rim?: React.ReactNode
   children?: React.ReactNode
 }) {
@@ -1731,12 +1746,81 @@ function Pane({
     >
       {children}
       <span
-        className="absolute inset-0 overflow-hidden rounded-[inherit]"
-        style={{ backgroundImage: RING, ...RING_MASK }}
-      >
-        {rim}
-      </span>
+        className="absolute inset-0 rounded-[inherit] transition-opacity duration-500"
+        style={{ backgroundImage: RING, ...RING_MASK, opacity: lit === false ? 0.7 : 1 }}
+      />
+      {rim ? (
+        <span
+          className="absolute inset-0 overflow-hidden rounded-[inherit]"
+          style={RING_MASK}
+        >
+          {rim}
+        </span>
+      ) : null}
     </motion.div>
+  )
+}
+
+/**
+ * The light where the glass was pressed, blooming out from the point and
+ * gone: a soft pool on the face, and a bright run on the rim when the press
+ * was near enough the edge to reach it.
+ */
+function Bloom({ x, y, rim = false }: Point & { rim?: boolean }) {
+  const size = rim ? 260 : 300
+  return (
+    <motion.span
+      className="absolute rounded-full"
+      style={{
+        left: x - size / 2,
+        top: y - size / 2,
+        width: size,
+        height: size,
+        backgroundImage: `radial-gradient(closest-side, ${rim ? SHEEN : PRESS}, transparent)`,
+      }}
+      initial={{ opacity: 1, scale: 0.2 }}
+      animate={{ opacity: 0, scale: 1 }}
+      transition={{
+        scale: { duration: 0.8, ease: EASE },
+        opacity: { duration: 0.8, ease: [0.4, 0, 0.7, 0.4] },
+      }}
+    />
+  )
+}
+
+/**
+ * While the prompt is worked on, light runs round the rim — a long bright
+ * stroke and a fainter one opposite it, each riding the pane's own outline at
+ * an even speed, corners and all, and turning to follow it.
+ */
+function Orbit() {
+  return (
+    <motion.span
+      className="absolute inset-0"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.4 }}
+    >
+      {[
+        { from: 0, ink: COMET, length: 220 },
+        { from: 50, ink: COMET_FAINT, length: 140 },
+      ].map(({ from, ink, length }) => (
+        <motion.span
+          key={from}
+          className="absolute top-0 left-0"
+          style={{
+            width: length,
+            height: 36,
+            offsetPath: "inset(0 round 1.75rem)",
+            backgroundImage: `radial-gradient(closest-side, ${ink}, transparent)`,
+          }}
+          initial={{ offsetDistance: `${from}%` }}
+          animate={{ offsetDistance: `${from + 100}%` }}
+          transition={{ duration: 3.4, ease: "linear", repeat: Infinity }}
+        />
+      ))}
+    </motion.span>
   )
 }
 
@@ -1823,7 +1907,8 @@ function Placeholder({
       className={cn(
         "pointer-events-none absolute inset-x-0 top-0 flex overflow-hidden text-muted-foreground",
         TEXT,
-        hidden && "opacity-0"
+        /* It goes at once, but comes back only once a sent prompt has lifted clear. */
+        hidden ? "opacity-0" : "transition-opacity delay-200 duration-300"
       )}
     >
       <AnimatePresence mode="popLayout" initial={false}>
@@ -1954,6 +2039,10 @@ function FileChip({
  * `aria-activedescendant` — with arrows, Home and End, typeahead, Enter or
  * Space to choose, and Escape to close and hand focus back. It opens upward
  * when there is no room below.
+ *
+ * A new choice rolls into the trigger the way the placeholder turns over,
+ * and the pill flows to its new width on the same spring as a press, rather
+ * than jumping to it.
  */
 function Picker({
   label,
@@ -1962,6 +2051,7 @@ function Picker({
   onChange,
   clearable = false,
   disabled,
+  still,
   variant,
   align,
   leading,
@@ -1973,6 +2063,7 @@ function Picker({
   onChange: (value: string | null) => void
   clearable?: boolean
   disabled: boolean
+  still: boolean
   variant: "outline" | "ghost"
   align: "start" | "end"
   leading?: React.ReactNode
