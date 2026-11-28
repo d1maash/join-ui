@@ -1449,8 +1449,14 @@ export function PromptPerch({
                   <span className="relative flex items-center gap-2">
                     <motion.span
                       className="grid"
-                      animate={still ? undefined : { y: [0, -3, 0], rotate: [0, -8, 0] }}
-                      transition={{ duration: 1.1, ease: "easeInOut", repeat: Infinity }}
+                      animate={
+                        still ? undefined : { y: [0, -3, 0], rotate: [0, -8, 0] }
+                      }
+                      transition={{
+                        duration: 1.1,
+                        ease: "easeInOut",
+                        repeat: Infinity,
+                      }}
                     >
                       <Paperclip className={ICON} strokeWidth={1.9} />
                     </motion.span>
@@ -1747,7 +1753,11 @@ function Pane({
       {children}
       <span
         className="absolute inset-0 rounded-[inherit] transition-opacity duration-500"
-        style={{ backgroundImage: RING, ...RING_MASK, opacity: lit === false ? 0.7 : 1 }}
+        style={{
+          backgroundImage: RING,
+          ...RING_MASK,
+          opacity: lit === false ? 0.7 : 1,
+        }}
       />
       {rim ? (
         <span
