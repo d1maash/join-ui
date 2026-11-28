@@ -8,6 +8,7 @@ import {
   animate,
   motion,
   useInView,
+  useMotionTemplate,
   useMotionValue,
   useSpring,
   useTransform,
@@ -235,6 +236,84 @@ const DROP = "0 0.4em 1em -0.45em rgb(0 0 0 / 0.34)"
 const BLOOM =
   "drop-shadow(0 0 0.09em color-mix(in oklab, currentColor 85%, transparent)) drop-shadow(0 0 0.4em color-mix(in oklab, currentColor 45%, transparent))"
 
+/*
+ * The glass.
+ *
+ * The lid, the composer, the ideas tray and the menus are one material: a
+ * pane of frosted glass rather than a card. What is behind a pane is blurred
+ * and its colour lifted; on the pane, light is caught hard on the upper-left
+ * edge and once more, fainter, on the lower-right where it leaves the glass,
+ * and the edge itself is a shade off the tint, which is what gives the pane a
+ * thickness. The robot stands behind the composer, so the part of it below the
+ * edge is not cut off but seen through the frost.
+ *
+ * Everything is mixed from the theme's own tokens — milk glass on a light
+ * page, smoked glass on a dark one — and `--prompt-perch-glass` sets the
+ * colour of the glass itself.
+ */
+const glass = (share: number) =>
+  `color-mix(in oklab, var(--prompt-perch-glass, var(--card)) ${share}%, transparent)`
+const FROST = "blur(22px) saturate(1.8)"
+/** The light on the glass: white on a light page, a bright grey on a dark one. */
+const SHEEN = "color-mix(in oklab, white 72%, var(--card))"
+const HAIRLINE = "color-mix(in oklab, var(--foreground) 9%, transparent)"
+/** The lit top lip of a raised piece of glass. */
+const LIP = "color-mix(in oklab, white 24%, var(--card))"
+const fade = (share: number) => `color-mix(in oklab, ${SHEEN} ${share}%, transparent)`
+const RING = [
+  `radial-gradient(70% 130% at 0% 0%, ${SHEEN}, ${fade(30)} 38%, transparent 72%)`,
+  `radial-gradient(55% 110% at 100% 100%, ${fade(70)}, transparent 62%)`,
+].join(", ")
+/** A ring one pixel wide: the element's border box, less its content box. */
+const RING_MASK: React.CSSProperties = {
+  padding: 1,
+  WebkitMask: "linear-gradient(black 0 0) content-box, linear-gradient(black 0 0)",
+  WebkitMaskComposite: "xor",
+  mask: "linear-gradient(black 0 0) content-box exclude, linear-gradient(black 0 0)",
+}
+/** The pane's own thickness: its edge a shade off the tint, darker on milk glass, lighter on smoked. */
+const BODY = `inset 0 0 0 1px ${HAIRLINE}, inset 0 0 1.75rem -1rem color-mix(in oklab, var(--foreground) 14%, transparent)`
+const FLOAT = [
+  "0 1px 1px rgb(0 0 0 / 0.03)",
+  "0 6px 16px -6px rgb(0 0 0 / 0.08)",
+  "0 26px 52px -20px rgb(0 0 0 / 0.18)",
+].join(", ")
+const LIFTED = [
+  "0 1px 1px rgb(0 0 0 / 0.03)",
+  "0 10px 24px -8px rgb(0 0 0 / 0.12)",
+  "0 36px 72px -24px rgb(0 0 0 / 0.26)",
+].join(", ")
+const RESTING = "0 1px 1px rgb(0 0 0 / 0.02), 0 8px 24px -14px rgb(0 0 0 / 0.1)"
+
+/** The bubble that marks the chosen tab: a raised drop of glass with a lit lip. */
+const RAISED: React.CSSProperties = {
+  backgroundColor: "color-mix(in oklab, var(--card), white 5%)",
+  boxShadow: `inset 0 1px 0 ${LIP}, inset 0 0 0 1px ${HAIRLINE}, 0 1px 2px rgb(0 0 0 / 0.06), 0 6px 14px -8px rgb(0 0 0 / 0.22)`,
+}
+/** The well that follows the pointer and the keyboard through a list. */
+const WELL: React.CSSProperties = {
+  backgroundColor: "color-mix(in oklab, var(--foreground) 7%, transparent)",
+  boxShadow: `inset 0 1px 0 color-mix(in oklab, ${LIP} 60%, transparent), inset 0 0 0 1px color-mix(in oklab, var(--foreground) 4%, transparent)`,
+}
+
+/**
+ * A spring, sampled into a `linear()` easing, for the presses that are left
+ * to CSS: in fast, out with a little give — glass that is pressed and lets
+ * go, rather than a button that clicks.
+ */
+const SPRING_EASE =
+  "linear(0,.067,.217,.408,.596,.767,.9,.998,1.06,1.093,1.102,1.096,1.081,1.062,1.043,1.025,1.011,1.001,.994,.991,.99,.99,.992,.993,.995,.997,.999,1,1)"
+
+/** Custom properties set once on the form, so every pill on the glass reads the same recipe. */
+const MATERIAL = {
+  "--pp-pill": "color-mix(in oklab, var(--foreground) 4.5%, transparent)",
+  "--pp-pill-hover": "color-mix(in oklab, var(--foreground) 9%, transparent)",
+  "--pp-pill-rim": `inset 0 1px 0 ${LIP}, inset 0 0 0 1px ${HAIRLINE}`,
+  "--pp-tint": "color-mix(in oklab, var(--info) 14%, transparent)",
+  "--pp-tint-rim": `inset 0 1px 0 color-mix(in oklab, ${LIP} 50%, transparent), inset 0 0 0 1px color-mix(in oklab, var(--info) 22%, transparent)`,
+  "--pp-spring": SPRING_EASE,
+} as React.CSSProperties
+
 /**
  * The eyes are the one place the robot spends hue, and only when there is
  * something to say. At rest they are white, because at rest there is no
@@ -266,9 +345,18 @@ const EYES: Record<
 const TEXT = "px-3 pt-3 pb-1 text-[1.0625rem] leading-[1.625rem] tracking-[-0.014em]"
 
 const CONTROL =
-  "inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full text-[0.9375rem] font-medium tracking-[-0.012em] select-none transition-[background-color,border-color,color,scale] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+  "inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full text-[0.9375rem] font-medium tracking-[-0.012em] select-none [transition:background-color_200ms_ease,color_200ms_ease,box-shadow_250ms_ease,scale_520ms_var(--pp-spring)] active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:active:scale-100"
+
+/** A pill of the glass: a faint fill, a hairline, and a lit top lip. */
+const PILL =
+  "bg-(--pp-pill) text-foreground shadow-(--pp-pill-rim) hover:bg-(--pp-pill-hover)"
 
 const ICON = "size-[1.125rem] shrink-0"
+
+/** The menus grow out of the button that opened them, the way a drop of glass swells. */
+const MENU = { type: "spring", visualDuration: 0.36, bounce: 0.24 } as const
+/** The chosen tab's bubble slides with a little more give than the rest. */
+const LIQUID = { type: "spring", visualDuration: 0.42, bounce: 0.3 } as const
 
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                    */
@@ -794,6 +882,13 @@ export function PromptPerch({
   const [dragging, setDragging] = React.useState(false)
   const [flash, setFlash] = React.useState<{ mood: "happy" | "upset" } | null>(null)
   const [live, setLive] = React.useState("")
+  /** Counts the prompts sent: each one runs a glint of light across the glass. */
+  const [glint, setGlint] = React.useState(0)
+
+  /* Where the pointer is over the composer, for the light it catches on the rim. */
+  const lightX = useMotionValue(0)
+  const lightY = useMotionValue(0)
+  const lightOn = useSpring(0, { stiffness: 220, damping: 32 })
 
   /* The work finishing is worth a hop: noticed during render, not in an effect. */
   const [wasBusy, setWasBusy] = React.useState(busy)
@@ -1041,6 +1136,7 @@ export function PromptPerch({
     stopFill()
     onSubmit?.({ text: value.trim(), files: [...files], preset, model })
     setFlash({ mood: "happy" })
+    setGlint((count) => count + 1)
     say("Sent")
     if (clearOnSubmit) {
       setValue("")
@@ -1077,7 +1173,7 @@ export function PromptPerch({
         aria-label={title ? undefined : label}
         aria-labelledby={title ? titleId : undefined}
         className={cn("@container relative w-full text-foreground", className)}
-        style={style}
+        style={{ ...MATERIAL, ...style }}
         onSubmit={handleSubmit}
         onFocus={(event) => {
           onFocus?.(event)
@@ -1126,7 +1222,7 @@ export function PromptPerch({
         >
           {title ? (
             <div
-              className="flex items-end rounded-[1.75rem] border border-border bg-card/40 px-6 pt-10 pb-6 @md:px-8 @md:pb-7"
+              className="relative flex items-end rounded-[1.75rem] px-6 pt-10 pb-6 @md:px-8 @md:pb-7"
               style={{
                 minHeight: `calc(var(--perch) * ${EDGE} + 6rem)`,
                 paddingRight: companion
@@ -1134,9 +1230,10 @@ export function PromptPerch({
                   : undefined,
               }}
             >
+              <Pane tint={glass(34)} shadow={RESTING} />
               <Heading
                 id={titleId}
-                className="text-[clamp(1.5rem,4.6cqi,2.375rem)] leading-[1.12] font-normal tracking-[-0.035em] text-balance text-foreground [&_b]:font-semibold [&_strong]:font-semibold"
+                className="relative text-[clamp(1.5rem,4.6cqi,2.375rem)] leading-[1.12] font-normal tracking-[-0.035em] text-balance text-foreground [&_b]:font-semibold [&_strong]:font-semibold"
               >
                 {title}
               </Heading>
@@ -1146,8 +1243,7 @@ export function PromptPerch({
           <div
             ref={boxRef}
             className={cn(
-              "relative z-10 rounded-[1.75rem] border bg-card p-2.5 shadow-md transition-[border-color] duration-300",
-              focused ? "border-border-hover" : "border-border",
+              "relative z-10 rounded-[1.75rem] p-2.5",
               title ? "mt-3" : undefined,
               disabled && "opacity-60"
             )}
@@ -1156,7 +1252,38 @@ export function PromptPerch({
               event.preventDefault()
               fieldRef.current?.focus()
             }}
+            onPointerMove={(event) => {
+              if (still || event.pointerType === "touch") return
+              const box = event.currentTarget.getBoundingClientRect()
+              const scale =
+                event.currentTarget.offsetWidth > 0
+                  ? box.width / event.currentTarget.offsetWidth
+                  : 1
+              lightX.set((event.clientX - box.left) / scale)
+              lightY.set((event.clientY - box.top) / scale)
+              lightOn.set(1)
+            }}
+            onPointerLeave={() => lightOn.set(0)}
           >
+            {/*
+             * The composer's pane is a layer of its own, under the robot's
+             * grips and the controls but over the robot's body, so the body
+             * is blurred by the frost while everything on the glass is sharp.
+             */}
+            <Pane
+              tint={glass(62)}
+              shadow={focused ? LIFTED : FLOAT}
+              className="z-[1]"
+              rim={
+                <>
+                  <PointerLight x={lightX} y={lightY} on={lightOn} />
+                  {glint > 0 && !still ? <Glint key={glint} /> : null}
+                </>
+              }
+            >
+              {glint > 0 && !still ? <Glint key={glint} soft /> : null}
+            </Pane>
+
             {companion ? (
               <Perch
                 mood={mood}
@@ -1173,11 +1300,11 @@ export function PromptPerch({
               {dragging ? (
                 <motion.div
                   aria-hidden="true"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.18 }}
-                  className="pointer-events-none absolute inset-1.5 z-20 flex items-center justify-center rounded-[1.4rem] border-2 border-dashed border-info bg-info-soft/85 text-[0.9375rem] font-medium tracking-[-0.012em] text-info"
+                  initial={{ opacity: 0, scale: 0.97 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.98 }}
+                  transition={{ opacity: { duration: 0.18 }, scale: POP }}
+                  className="pointer-events-none absolute inset-1.5 z-20 flex items-center justify-center rounded-[1.4rem] border-[1.5px] border-dashed border-info/70 bg-info-soft/90 text-[0.9375rem] font-medium tracking-[-0.012em] text-info"
                 >
                   <span className="flex items-center gap-2">
                     <Paperclip className={ICON} strokeWidth={1.9} />
@@ -1187,7 +1314,7 @@ export function PromptPerch({
               ) : null}
             </AnimatePresence>
 
-            <div className="relative">
+            <div className="relative z-[2]">
               <Placeholder
                 lines={lines}
                 hidden={value.length > 0}
@@ -1264,7 +1391,7 @@ export function PromptPerch({
               <FileChips files={files} disabled={disabled} onRemove={removeFile} />
             ) : null}
 
-            <div className="flex items-center justify-between gap-2 pt-1.5">
+            <div className="relative z-[2] flex items-center justify-between gap-2 pt-1.5">
               <div className="flex min-w-0 items-center gap-1.5 @md:gap-2">
                 {attachments ? (
                   <>
@@ -1273,10 +1400,7 @@ export function PromptPerch({
                       aria-label="Attach files"
                       disabled={disabled || files.length >= maxFiles}
                       onClick={() => fileInputRef.current?.click()}
-                      className={cn(
-                        CONTROL,
-                        "w-10 border border-border text-foreground hover:bg-muted/60"
-                      )}
+                      className={cn(CONTROL, "w-10", PILL)}
                     >
                       <Paperclip className={ICON} strokeWidth={1.75} />
                     </button>
@@ -1318,10 +1442,10 @@ export function PromptPerch({
                     onClick={toggleTray}
                     className={cn(
                       CONTROL,
-                      "w-10 border @md:w-auto @md:px-4",
+                      "w-10 @md:w-auto @md:px-4",
                       trayOpen
-                        ? "border-transparent bg-info-soft text-info"
-                        : "border-border text-foreground hover:bg-muted/60"
+                        ? "bg-(--pp-tint) text-info shadow-(--pp-tint-rim)"
+                        : PILL
                     )}
                   >
                     <Lightbulb className={ICON} strokeWidth={1.75} />
@@ -1376,6 +1500,106 @@ export function PromptPerch({
         </span>
       </form>
     </MotionConfig>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Glass                                                                      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A pane of the glass, drawn as a layer of its own under whatever sits on it
+ * and taking its parent's corners. It is a layer rather than the parent's own
+ * background because a backdrop filter blurs only what is painted before it:
+ * as a sibling it blurs the page and, on the composer, the robot's body, while
+ * everything set on it stays sharp. `rim` is drawn into the lit edge, `children`
+ * onto the face.
+ */
+function Pane({
+  tint,
+  frost = FROST,
+  shadow,
+  className,
+  style,
+  rim,
+  children,
+  ...props
+}: Omit<React.ComponentProps<typeof motion.div>, "children"> & {
+  tint: string
+  frost?: string
+  shadow: string
+  rim?: React.ReactNode
+  children?: React.ReactNode
+}) {
+  return (
+    <motion.div
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] transition-[box-shadow] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)]",
+        className
+      )}
+      style={{
+        backgroundColor: tint,
+        backdropFilter: frost,
+        WebkitBackdropFilter: frost,
+        boxShadow: `${BODY}, ${shadow}`,
+        ...style,
+      }}
+      {...props}
+    >
+      {children}
+      <span
+        className="absolute inset-0 overflow-hidden rounded-[inherit]"
+        style={{ backgroundImage: RING, ...RING_MASK }}
+      >
+        {rim}
+      </span>
+    </motion.div>
+  )
+}
+
+/**
+ * Light from the pointer, caught where the glass is nearest it: a soft pool
+ * on the face and a hard bright run along the rim. Drawn into the rim slot of
+ * the composer's pane, so the run is masked to the edge.
+ */
+function PointerLight({
+  x,
+  y,
+  on,
+}: {
+  x: MotionValue<number>
+  y: MotionValue<number>
+  on: MotionValue<number>
+}) {
+  const at = useMotionTemplate`${x}px ${y}px`
+  const run = useMotionTemplate`radial-gradient(16rem circle at ${at}, ${SHEEN}, transparent 62%)`
+  return (
+    <motion.span
+      className="absolute inset-0"
+      style={{ backgroundImage: run, opacity: on }}
+    />
+  )
+}
+
+/**
+ * A glint of light that runs across the glass once, when a prompt is sent. Two
+ * of it are drawn: a soft band on the face, and a bright one in the rim, which
+ * is the one that shows on milk glass.
+ */
+function Glint({ soft = false }: { soft?: boolean }) {
+  return (
+    <motion.span
+      className="absolute inset-y-0 left-0 w-[34%]"
+      style={{
+        backgroundImage: soft
+          ? "linear-gradient(100deg, transparent 15%, rgb(255 255 255 / 0.09) 50%, transparent 85%)"
+          : `linear-gradient(100deg, transparent 10%, ${SHEEN} 50%, transparent 90%)`,
+      }}
+      initial={{ x: "-110%" }}
+      animate={{ x: "310%" }}
+      transition={{ duration: 0.95, ease: [0.45, 0, 0.2, 1] }}
+    />
   )
 }
 
@@ -1450,16 +1674,28 @@ function FileChips({
   onRemove: (file: File) => void
 }) {
   return (
-    <ul aria-label="Attachments" className="flex flex-wrap gap-2 px-1.5 pt-1 pb-1.5">
+    <ul
+      aria-label="Attachments"
+      className="relative z-[2] flex flex-wrap gap-2 px-1.5 pt-1 pb-1.5"
+    >
       <AnimatePresence initial={false} mode="popLayout">
         {files.map((file) => (
           <motion.li
             key={fileKey(file)}
             layout
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.9 }}
-            transition={POP}
+            initial={{ opacity: 0, scale: 0.72, filter: "blur(6px)" }}
+            animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+            exit={{
+              opacity: 0,
+              scale: 0.8,
+              filter: "blur(4px)",
+              transition: { duration: 0.16, ease: EASE },
+            }}
+            transition={{
+              ...MENU,
+              opacity: { duration: 0.2 },
+              filter: { duration: 0.24 },
+            }}
             className="group/file relative"
           >
             <FileChip file={file} disabled={disabled} onRemove={onRemove} />
@@ -1483,17 +1719,17 @@ function FileChip({
 
   return (
     <>
-      <div className="flex h-12 max-w-[15rem] items-center gap-2.5 rounded-2xl border border-border bg-background/50 pr-3.5 pl-1.5">
+      <div className="flex h-12 max-w-[15rem] items-center gap-2.5 rounded-[1.1rem] bg-(--pp-pill) pr-3.5 pl-1.5 shadow-(--pp-pill-rim)">
         {url ? (
           // A blob URL of the reader's own file: there is nothing for an image optimiser to do.
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={url}
             alt=""
-            className="size-9 shrink-0 rounded-[0.6rem] object-cover"
+            className="size-9 shrink-0 rounded-[0.7rem] object-cover"
           />
         ) : (
-          <span className="grid size-9 shrink-0 place-items-center rounded-[0.6rem] bg-muted text-muted-foreground">
+          <span className="grid size-9 shrink-0 place-items-center rounded-[0.7rem] bg-(--pp-pill-hover) text-muted-foreground">
             <FileText className="size-4" strokeWidth={1.75} />
           </span>
         )}
@@ -1684,9 +1920,9 @@ function Picker({
           CONTROL,
           "max-w-full min-w-0",
           variant === "outline"
-            ? "border border-border px-3.5 text-foreground hover:bg-muted/60 @md:px-4"
-            : "px-2.5 text-foreground hover:bg-muted/70 @md:px-3",
-          open && "bg-muted/70"
+            ? cn(PILL, "px-3.5 @md:px-4")
+            : "px-2.5 text-foreground hover:bg-(--pp-pill-hover) @md:px-3",
+          open && "bg-(--pp-pill-hover)"
         )}
       >
         {(selected?.icon ?? leading) ? (
@@ -1705,7 +1941,7 @@ function Picker({
         <ChevronDown
           aria-hidden="true"
           className={cn(
-            "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
+            "size-4 shrink-0 text-muted-foreground [transition:rotate_520ms_var(--pp-spring)]",
             open && "rotate-180"
           )}
           strokeWidth={2}
@@ -1721,10 +1957,21 @@ function Picker({
             tabIndex={-1}
             aria-label={label}
             aria-activedescendant={activeId}
-            initial={{ opacity: 0, scale: 0.96, y: above ? 4 : -4 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.12 } }}
-            transition={POP}
+            initial="closed"
+            animate="open"
+            exit="closed"
+            variants={{
+              open: {
+                scale: 1,
+                y: 0,
+                transition: { ...MENU, staggerChildren: 0.028, delayChildren: 0.04 },
+              },
+              closed: {
+                scale: 0.62,
+                y: above ? 10 : -10,
+                transition: { duration: 0.18, ease: EASE },
+              },
+            }}
             style={{
               transformOrigin: `${align === "end" ? "right" : "left"} ${above ? "bottom" : "top"}`,
             }}
@@ -1734,53 +1981,82 @@ function Picker({
                 setOpen(false)
             }}
             className={cn(
-              "absolute z-50 max-h-80 w-max max-w-[18rem] min-w-[14rem] overflow-y-auto rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg outline-none",
+              "absolute z-50 w-max max-w-[18rem] min-w-[14rem] rounded-[1.375rem] text-popover-foreground outline-none",
               above ? "bottom-full mb-2" : "top-full mt-2",
               align === "end" ? "right-0" : "left-0"
             )}
           >
-            {options.map((option, index) => {
-              const isSelected = option.value === value
-              return (
-                <div
-                  key={option.value}
-                  id={optionId(index)}
-                  role="option"
-                  aria-selected={isSelected}
-                  onPointerMove={() => setActive(index)}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => choose(index)}
-                  className={cn(
-                    "flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 select-none",
-                    index === active && "bg-muted"
-                  )}
-                >
-                  {option.icon ? (
-                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-foreground [&_svg]:size-4">
-                      {option.icon}
-                    </span>
-                  ) : null}
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-[0.9375rem] leading-snug font-medium tracking-[-0.012em]">
-                      {option.label}
-                    </span>
-                    {option.description ? (
-                      <span className="text-[0.8125rem] leading-snug text-muted-foreground">
-                        {option.description}
+            {/*
+             * The pane fades on its own rather than with the menu, so the
+             * frost behind it is there from the first frame: a parent with an
+             * opacity under one would cut the pane off from the page it blurs.
+             */}
+            <Pane
+              tint={glass(66)}
+              frost="blur(26px) saturate(1.9)"
+              shadow={LIFTED}
+              variants={{
+                open: { opacity: 1, transition: { duration: 0.16 } },
+                closed: { opacity: 0, transition: { duration: 0.14, delay: 0.04 } },
+              }}
+            />
+            <motion.div
+              layoutScroll
+              className="relative max-h-80 overflow-y-auto rounded-[inherit] p-1.5"
+            >
+              {options.map((option, index) => {
+                const isSelected = option.value === value
+                return (
+                  <motion.div
+                    key={option.value}
+                    id={optionId(index)}
+                    role="option"
+                    aria-selected={isSelected}
+                    variants={{
+                      open: { opacity: 1, y: 0, filter: "blur(0px)" },
+                      closed: { opacity: 0, y: above ? 4 : -4, filter: "blur(3px)" },
+                    }}
+                    transition={{ duration: 0.26, ease: EASE }}
+                    onPointerMove={() => setActive(index)}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => choose(index)}
+                    className="relative flex cursor-pointer items-center gap-3 rounded-[0.95rem] px-2.5 py-2 select-none"
+                  >
+                    {index === active ? (
+                      <motion.span
+                        layoutId={`${id}-active`}
+                        className="absolute inset-0 rounded-[inherit]"
+                        style={WELL}
+                        transition={SNAP}
+                      />
+                    ) : null}
+                    {option.icon ? (
+                      <span className="relative grid size-8 shrink-0 place-items-center rounded-[0.6rem] bg-(--pp-pill-hover) text-foreground [&_svg]:size-4">
+                        {option.icon}
                       </span>
                     ) : null}
-                  </span>
-                  <Check
-                    aria-hidden="true"
-                    className={cn(
-                      "size-4 shrink-0",
-                      isSelected ? "opacity-100" : "opacity-0"
-                    )}
-                    strokeWidth={2.2}
-                  />
-                </div>
-              )
-            })}
+                    <span className="relative flex min-w-0 flex-1 flex-col">
+                      <span className="text-[0.9375rem] leading-snug font-medium tracking-[-0.012em]">
+                        {option.label}
+                      </span>
+                      {option.description ? (
+                        <span className="text-[0.8125rem] leading-snug text-muted-foreground">
+                          {option.description}
+                        </span>
+                      ) : null}
+                    </span>
+                    <Check
+                      aria-hidden="true"
+                      className={cn(
+                        "relative size-4 shrink-0 [transition:opacity_160ms_ease,scale_520ms_var(--pp-spring)]",
+                        isSelected ? "scale-100 opacity-100" : "scale-50 opacity-0"
+                      )}
+                      strokeWidth={2.2}
+                    />
+                  </motion.div>
+                )
+              })}
+            </motion.div>
           </motion.div>
         ) : null}
       </AnimatePresence>
@@ -1805,7 +2081,9 @@ const ACTION_LABEL: Record<Action, string> = {
  * send, send once there is, and stop while the prompt is worked on — one
  * place to look, whatever the next move is. The glyphs cross through a blur
  * rather than sliding, so the change reads as the same button changing its
- * mind.
+ * mind, and the capsule under them swells and settles as they do, a drop of
+ * tinted glass taking the new shape. It is lit like the rest of the glass: a
+ * bright lip along the top, a sheen fading down its face.
  */
 function ActionButton({
   action,
@@ -1825,6 +2103,14 @@ function ActionButton({
         ? "voice"
         : "send"
 
+  /* The capsule swells on a change of job, not on the first paint. */
+  const [shown, setShown] = React.useState(glyph)
+  const [swell, setSwell] = React.useState(0)
+  if (shown !== glyph) {
+    setShown(glyph)
+    setSwell((count) => count + 1)
+  }
+
   return (
     <button
       type={action === "send" ? "submit" : "button"}
@@ -1833,13 +2119,27 @@ function ActionButton({
       onClick={action === "send" ? undefined : onClick}
       className={cn(
         CONTROL,
-        "relative w-14 overflow-hidden bg-primary text-primary-foreground hover:bg-primary-hover disabled:opacity-30"
+        "group/action relative w-14 text-primary-foreground disabled:opacity-30"
       )}
     >
+      <motion.span
+        key={swell}
+        aria-hidden="true"
+        className="absolute inset-0 rounded-full bg-primary transition-[background-color] duration-200 group-hover/action:bg-primary-hover"
+        style={{
+          backgroundImage:
+            "linear-gradient(to bottom, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.04) 52%, rgb(0 0 0 / 0.06))",
+          boxShadow:
+            "inset 0 1px 0 rgb(255 255 255 / 0.28), inset 0 -1px 1px rgb(0 0 0 / 0.16), 0 1px 2px rgb(0 0 0 / 0.14), 0 6px 14px -6px rgb(0 0 0 / 0.36)",
+        }}
+        initial={swell > 0 && !still ? { scaleX: 0.86, scaleY: 0.8 } : false}
+        animate={{ scaleX: 1, scaleY: 1 }}
+        transition={{ type: "spring", visualDuration: 0.42, bounce: 0.5 }}
+      />
       <AnimatePresence initial={false} mode="popLayout">
         <motion.span
           key={glyph}
-          className="grid place-items-center"
+          className="relative grid place-items-center"
           initial={{ opacity: 0, scale: 0.55, filter: "blur(4px)" }}
           animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
           exit={{ opacity: 0, scale: 0.55, filter: "blur(4px)" }}
@@ -2010,28 +2310,50 @@ function IdeaTray({
   const tabId = (index: number) => `${uid}-tab-${index}`
 
   return (
+    /*
+     * The clip is deeper than the tray by a little, and pulls the page back up
+     * by as much, so the pane's shadow is not cut off at its foot. It is not
+     * wider: the shadow barely reaches sideways, and a clip that stood out past
+     * the component would scroll a page it sits flush in.
+     */
     <motion.div
       id={id}
       inert={!open}
       initial={false}
-      animate={{ height: open ? (height ?? "auto") : 0, opacity: open ? 1 : 0 }}
-      transition={{ height: POP, opacity: { duration: open ? 0.24 : 0.14 } }}
+      animate={{
+        height: open ? (height ?? "auto") : 0,
+        marginBottom: open ? "-1.25rem" : "0rem",
+      }}
+      transition={{ height: POP, marginBottom: POP }}
       className="overflow-hidden"
     >
-      <div ref={innerRef} className="pt-3">
+      <div ref={innerRef} className="pt-3 pb-5">
         <LayoutGroup id={uid}>
-          <div
+          {/*
+           * The pane slides down out from under the composer and fades up,
+           * rather than being uncovered by the clip.
+           */}
+          <motion.div
             ref={ref}
-            className="rounded-[1.75rem] border border-border bg-card/40 p-2.5"
+            className="relative rounded-[1.75rem] p-2.5"
+            initial={false}
+            animate={
+              open
+                ? { opacity: 1, y: 0, scale: 1 }
+                : { opacity: 0, y: -14, scale: 0.97 }
+            }
+            transition={{ ...POP, opacity: { duration: open ? 0.26 : 0.14 } }}
+            style={{ transformOrigin: "50% 0%" }}
             onPointerLeave={() => setLit(null)}
           >
+            <Pane tint={glass(46)} shadow={RESTING} />
             {tabbed ? (
               <div
                 ref={tabsRef}
                 role="tablist"
                 aria-label={label}
                 onKeyDown={onTabKey}
-                className="flex [scrollbar-width:none] gap-1.5 overflow-x-auto @md:gap-2 [&::-webkit-scrollbar]:hidden"
+                className="relative -m-1 flex [scrollbar-width:none] gap-1.5 overflow-x-auto p-1 @md:gap-2 [&::-webkit-scrollbar]:hidden"
               >
                 {groups.map((item, index) => {
                   const selected = index === groupIndex
@@ -2057,11 +2379,15 @@ function IdeaTray({
                       {selected ? (
                         <motion.span
                           layoutId="tab"
-                          className="absolute inset-0 rounded-full bg-muted"
-                          transition={POP}
+                          className="absolute inset-0 rounded-full"
+                          style={RAISED}
+                          transition={LIQUID}
                         />
                       ) : (
-                        <span className="absolute inset-0 rounded-full border border-border" />
+                        <span
+                          className="absolute inset-0 rounded-full"
+                          style={{ boxShadow: `inset 0 0 0 1px ${HAIRLINE}` }}
+                        />
                       )}
                       <span className="relative flex items-center gap-2 [&_svg]:size-[1.0625rem] [&_svg]:shrink-0">
                         {item.icon}
@@ -2083,17 +2409,31 @@ function IdeaTray({
               <AnimatePresence mode="popLayout" initial={false}>
                 <motion.ul
                   key={group.value}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  initial="hidden"
+                  animate={open ? "shown" : "hidden"}
                   exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
-                  transition={{ duration: 0.28, ease: EASE }}
+                  variants={{
+                    hidden: {
+                      transition: { staggerChildren: 0.02, staggerDirection: -1 },
+                    },
+                    shown: {
+                      transition: { staggerChildren: 0.045, delayChildren: 0.05 },
+                    },
+                  }}
                   onKeyDown={onRowKey}
                   className="flex flex-col"
                 >
                   {group.ideas.map((idea, index) => {
                     const on = lit === index
                     return (
-                      <li key={`${idea.label}-${index}`}>
+                      <motion.li
+                        key={`${idea.label}-${index}`}
+                        variants={{
+                          hidden: { opacity: 0, y: 8, filter: "blur(4px)" },
+                          shown: { opacity: 1, y: 0, filter: "blur(0px)" },
+                        }}
+                        transition={{ duration: 0.36, ease: EASE }}
+                      >
                         <button
                           type="button"
                           data-idea=""
@@ -2109,7 +2449,8 @@ function IdeaTray({
                           {on ? (
                             <motion.span
                               layoutId="lit"
-                              className="absolute inset-0 rounded-2xl border border-border bg-muted/60"
+                              className="absolute inset-0 rounded-2xl"
+                              style={WELL}
                               transition={SNAP}
                             />
                           ) : null}
@@ -2130,20 +2471,20 @@ function IdeaTray({
                             aria-hidden="true"
                             strokeWidth={1.9}
                             className={cn(
-                              "relative size-4 shrink-0 transition-[opacity,translate] duration-200",
+                              "relative size-4 shrink-0 [transition:opacity_200ms_ease,translate_520ms_var(--pp-spring)]",
                               on
                                 ? "translate-x-0 opacity-100"
                                 : "-translate-x-1 opacity-0"
                             )}
                           />
                         </button>
-                      </li>
+                      </motion.li>
                     )
                   })}
                 </motion.ul>
               </AnimatePresence>
             </div>
-          </div>
+          </motion.div>
         </LayoutGroup>
       </div>
     </motion.div>
@@ -2160,21 +2501,44 @@ const shell = (shadow?: string): React.CSSProperties => ({
   boxShadow: shadow ? `${RIM}, ${shadow}` : RIM,
 })
 
-/** How far the block carries on below the composer's edge, out of sight. */
-const BELOW = 2.6
+/** How far the block carries on below the composer's edge, behind the glass. */
+const BELOW = 4.4
+/** How far below the edge the block can still be made out through the frost. */
+const DEPTH = 2.6
 /** Where a grip bends over the edge, as a share of its height. */
 const BEND = ((GRIP_H - GRIP) / GRIP_H) * 100
+/** The block below the edge, fading into the frost. */
+const SINK = `linear-gradient(to bottom, black ${EDGE + 2}em, rgb(0 0 0 / 0.45) ${EDGE + 2}em, transparent ${EDGE + 2 + DEPTH}em)`
+
+/** How brightly the display lights the glass under it, in each mood. */
+const GLOW: Record<Mood, number> = {
+  idle: 0.3,
+  attentive: 0.42,
+  listening: 1,
+  thinking: 0.6,
+  happy: 1,
+  startled: 0.8,
+  upset: 1,
+  drowsy: 0.08,
+}
 
 /**
  * The robot.
  *
  * One rounded block with a display set into it, and two grips. It stands
- * behind the composer and looks over it, the way a figure looks over a wall:
- * the block is clipped at the composer's top edge and carries on out of sight
- * below it, and on its first appearance it rises from behind the edge once its
- * grips have taken hold. When it looks at something it leans that way from
- * the edge, a few degrees, rather than turning a head it does not have; its
- * eyes travel further than the block does, which is what gives the face depth.
+ * behind the composer and looks over it, the way a figure looks over a wall
+ * of glass: above the edge it is in the clear, and below it the block carries
+ * on behind the pane, seen through the frost and fading the deeper it goes. On
+ * its first appearance the grips come over the edge and take hold, and the
+ * block rises up through the frost and out over the edge. When it looks at
+ * something it leans that way from the edge, a few degrees, rather than
+ * turning a head it does not have; its eyes travel further than the block
+ * does, which is what gives the face depth.
+ *
+ * It moves like a thing with weight. It breathes while it waits, a lift of
+ * the block too small to name; it crouches before it hops, stretches on the
+ * way up and squashes on landing; and the display, being a light, lights the
+ * glass under it in whatever colour its eyes are.
  *
  * The display is a `.dark` theme island, so the hues on it read the dark
  * theme's values on any page — lit colours on black glass. Its eyes are drawn
@@ -2208,8 +2572,11 @@ const Perch = React.memo(function Perch({
   const blink = useMotionValue(1)
   const hop = useMotionValue(0)
   const droop = useMotionValue(0)
+  /** Positive squashes the block onto the edge, negative stretches it up. */
+  const squash = useMotionValue(0)
+  const breath = useMotionValue(0)
   const hidden = peek && !still
-  const rise = useMotionValue(hidden ? EDGE + 0.6 : 0)
+  const rise = useMotionValue(hidden ? EDGE + DEPTH : 0)
   const reach = useMotionValue(hidden ? 0 : 1)
 
   /*
@@ -2228,25 +2595,38 @@ const Perch = React.memo(function Perch({
     (v: number[]) => `${(v[0] ?? 0) * 0.2 + (v[1] ?? 0)}em`
   )
   const bodyY = useTransform(
-    [rise, hop, sy, nod, droop],
+    [rise, hop, sy, nod, droop, breath],
     (v: number[]) =>
-      `${(v[0] ?? 0) + (v[1] ?? 0) + (v[2] ?? 0) * 0.1 + (v[3] ?? 0) + (v[4] ?? 0) * 0.28}em`
+      `${(v[0] ?? 0) + (v[1] ?? 0) + (v[2] ?? 0) * 0.1 + (v[3] ?? 0) + (v[4] ?? 0) * 0.28 - (v[5] ?? 0) * 0.07}em`
   )
   const lean = useTransform(
     [sx, shake, droop],
     (v: number[]) => (v[0] ?? 0) * 3.5 + (v[1] ?? 0) * 12 - (v[2] ?? 0) * 3
   )
-  /* The grips arrive with a little drop onto the edge, and press into it as the block hops. */
+  /* Squash and stretch keep the block's volume: what it loses in height it gains in width. */
+  const scaleX = useTransform(
+    [squash, breath],
+    (v: number[]) => 1 + (v[0] ?? 0) * 0.7 - (v[1] ?? 0) * 0.006
+  )
+  const scaleY = useTransform(
+    [squash, breath],
+    (v: number[]) => 1 - (v[0] ?? 0) + (v[1] ?? 0) * 0.012
+  )
+  /* The grips arrive with a little drop onto the edge, and press into it as the block lands. */
   const gripY = useTransform(reach, (k) => `${(1 - k) * -0.8}em`)
   const gripScale = useTransform(
-    [reach, hop],
-    (v: number[]) => (v[0] ?? 0) * (1 + (v[1] ?? 0) * 0.08)
+    [reach, squash],
+    (v: number[]) => (v[0] ?? 0) * (1 - Math.max(0, v[1] ?? 0) * 1.2)
   )
+  /* The light on the glass follows the eyes across the display. */
+  const glowX = useTransform(sx, (v) => `${v * 1.4}em`)
 
   /*
    * The climb. The grips come over the edge first and take hold, then the
-   * block rises from behind the composer on a spring with a little overshoot,
-   * and the display comes on once it is up.
+   * block rises from deep behind the glass — a pale shape coming up through
+   * the frost — and out over the edge on a spring with a little overshoot,
+   * stretching as it goes and settling as it stops, and the display comes on
+   * once it is up.
    */
   React.useEffect(() => {
     if (still) {
@@ -2265,17 +2645,24 @@ const Perch = React.memo(function Perch({
     })
     const climb = animate(rise, 0, {
       type: "spring",
-      visualDuration: 0.7,
-      bounce: 0.22,
-      delay: 0.32,
+      visualDuration: 0.85,
+      bounce: 0.2,
+      delay: 0.26,
     })
-    const wake = animate(blink, 1, { duration: 0.24, delay: 0.95, ease: "easeOut" })
+    const stretch = animate(squash, [0, -0.05, 0.05, 0], {
+      duration: 1,
+      times: [0, 0.45, 0.72, 1],
+      ease: "easeInOut",
+      delay: 0.26,
+    })
+    const wake = animate(blink, 1, { duration: 0.24, delay: 1.05, ease: "easeOut" })
     return () => {
       grab.stop()
       climb.stop()
+      stretch.stop()
       wake.stop()
     }
-  }, [still, peek, inView, rise, reach, blink])
+  }, [still, peek, inView, rise, reach, blink, squash])
 
   /* Nodding off: the block sinks a little and tips to one side. */
   React.useEffect(() => {
@@ -2291,6 +2678,23 @@ const Perch = React.memo(function Perch({
     )
     return () => sink.stop()
   }, [still, mood, droop])
+
+  /* Breathing, while it waits: the block lifts and settles, slowly. */
+  React.useEffect(() => {
+    if (still) {
+      breath.set(0)
+      return
+    }
+    const waiting = mood === "idle" || mood === "attentive"
+    const breathe = waiting
+      ? animate(breath, [0, 1, 0], {
+          duration: 4.2,
+          ease: "easeInOut",
+          repeat: Infinity,
+        })
+      : animate(breath, 0, { duration: 0.5, ease: "easeOut" })
+    return () => breathe.stop()
+  }, [still, mood, breath])
 
   /* Blinks, now and then — sometimes twice. */
   React.useEffect(() => {
@@ -2313,22 +2717,57 @@ const Perch = React.memo(function Perch({
     return () => window.clearTimeout(id)
   }, [still, mood, blink])
 
-  /* A hop for a prompt sent and for work done; a shake for a file turned away. */
+  /*
+   * A hop for a prompt sent and for work done: a crouch, a stretch on the way
+   * up, a squash on landing and a small rebound. A start at a file dragged
+   * over it, held until the file is dropped or taken away, and a shake for a
+   * file turned away.
+   */
   React.useEffect(() => {
     if (still) return
     if (mood === "happy") {
-      animate(hop, [0, -0.7, 0, -0.1, 0], {
-        duration: 0.72,
-        times: [0, 0.3, 0.58, 0.76, 1],
-        ease: ["easeOut", "easeIn", "easeOut", "easeIn"],
+      const times = [0, 0.14, 0.42, 0.64, 0.8, 1]
+      const up = animate(hop, [0, 0.1, -0.86, 0, -0.12, 0], {
+        duration: 0.84,
+        times,
+        ease: ["easeOut", "easeOut", "easeIn", "easeOut", "easeIn"],
       })
-    } else if (mood === "upset") {
-      animate(shake, [0, -0.22, 0.2, -0.14, 0.08, 0], {
+      const give = animate(squash, [0, 0.08, -0.07, 0.08, -0.02, 0], {
+        duration: 0.84,
+        times,
+        ease: "easeInOut",
+      })
+      return () => {
+        up.stop()
+        give.stop()
+      }
+    }
+    if (mood === "startled") {
+      const up = animate(hop, [0, -0.3, -0.18], {
+        duration: 0.36,
+        times: [0, 0.4, 1],
+        ease: ["easeOut", "easeInOut"],
+      })
+      const give = animate(squash, [0, -0.06, -0.02], {
+        duration: 0.36,
+        times: [0, 0.4, 1],
+        ease: "easeInOut",
+      })
+      return () => {
+        up.stop()
+        give.stop()
+        animate(hop, 0, SNAP)
+        animate(squash, 0, SNAP)
+      }
+    }
+    if (mood === "upset") {
+      const jolt = animate(shake, [0, -0.22, 0.2, -0.14, 0.08, 0], {
         duration: 0.5,
         ease: "easeInOut",
       })
+      return () => jolt.stop()
     }
-  }, [still, mood, hop, shake])
+  }, [still, mood, hop, shake, squash])
 
   const grid = `${PITCH}em ${PITCH}em`
 
@@ -2336,24 +2775,31 @@ const Perch = React.memo(function Perch({
     <div
       ref={rootRef}
       aria-hidden="true"
-      className="pointer-events-none absolute z-30 select-none"
-      style={{
-        fontSize: "var(--perch)",
-        right: PERCH_RIGHT,
-        bottom: `calc(100% - ${GRIP}em)`,
-        width: `${W}em`,
-        height: `${EDGE + GRIP}em`,
-      }}
+      className="pointer-events-none absolute inset-0 select-none"
+      style={{ fontSize: "var(--perch)" }}
     >
-      {/* The block, clipped at the composer's edge so it can rise from behind it. */}
+      {/*
+       * The block. Under the composer's pane, clipped to the composer below
+       * its edge and fading into the frost, so that it can stand behind the
+       * glass and rise up through it.
+       */}
       <div
         className="absolute overflow-hidden"
-        style={{ left: "-2em", right: "-2em", top: "-2em", bottom: `${GRIP}em` }}
+        style={{
+          left: 0,
+          right: 0,
+          top: `-${EDGE + 2}em`,
+          bottom: 0,
+          zIndex: 0,
+          borderRadius: "0 0 1.75rem 1.75rem",
+          WebkitMaskImage: SINK,
+          maskImage: SINK,
+        }}
       >
         <motion.div
           className="absolute"
           style={{
-            left: `${2 + SPREAD}em`,
+            right: `calc(${PERCH_RIGHT} + ${SPREAD}em)`,
             top: "2em",
             width: `${BODY_W}em`,
             height: `${EDGE + BELOW}em`,
@@ -2362,6 +2808,8 @@ const Perch = React.memo(function Perch({
             x: bodyX,
             y: bodyY,
             rotate: lean,
+            scaleX,
+            scaleY,
             originX: 0.5,
             originY: EDGE / (EDGE + BELOW),
           }}
@@ -2414,48 +2862,87 @@ const Perch = React.memo(function Perch({
                 </motion.div>
               </div>
             </div>
-            {/* The glass. */}
+            {/*
+             * The cover glass: a curved reflection of the room, cut hard along
+             * its lower edge the way a reflection on a domed screen is, and a
+             * hairline of light along the top.
+             */}
             <div
-              className="absolute inset-0"
+              className="absolute inset-0 rounded-[inherit]"
               style={{
                 backgroundImage:
-                  "linear-gradient(160deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.03) 40%, rgb(255 255 255 / 0) 62%)",
+                  "radial-gradient(140% 95% at 22% -28%, rgb(255 255 255 / 0.15), rgb(255 255 255 / 0.04) 54%, transparent 55%)",
+                boxShadow: "inset 0 0.05em 0.03em rgb(255 255 255 / 0.14)",
               }}
             />
           </div>
         </motion.div>
       </div>
 
-      {/* The grips, in front of the edge, bending over it. */}
-      {[0, W - GRIP_W].map((left) => (
+      {/* The display's light, falling on the glass under it. */}
+      <motion.div
+        className="absolute inset-0 overflow-hidden rounded-[1.75rem]"
+        style={{ zIndex: 1, opacity: reach }}
+      >
         <motion.div
-          key={left}
-          className="absolute"
+          className="absolute transition-[color] duration-500"
           style={{
-            left: `${left}em`,
-            top: `${EDGE + GRIP - GRIP_H}em`,
-            width: `${GRIP_W}em`,
-            height: `${GRIP_H}em`,
-            y: gripY,
-            scaleY: gripScale,
-            opacity: reach,
-            originY: 1,
+            right: `calc(${PERCH_RIGHT} + ${W / 2 - 8}em)`,
+            top: "-3.4em",
+            width: "16em",
+            height: "6.8em",
+            color: EYE_HUE[mood] ?? EYE,
+            backgroundImage:
+              "radial-gradient(closest-side, color-mix(in oklab, currentColor 30%, transparent), color-mix(in oklab, currentColor 10%, transparent) 55%, transparent)",
+            x: glowX,
           }}
-        >
-          <div
-            className="absolute left-1/2 h-[0.34em] w-[1.7em] -translate-x-1/2 rounded-full bg-black/20 blur-[0.16em]"
-            style={{ bottom: "-0.14em" }}
-          />
-          <div
-            className="absolute inset-0"
+          initial={false}
+          animate={{ opacity: GLOW[mood] }}
+          transition={{ duration: 0.6, ease: "easeOut" }}
+        />
+      </motion.div>
+
+      {/* The grips, in front of everything, bending over the edge. */}
+      <div
+        className="absolute"
+        style={{
+          zIndex: 30,
+          right: PERCH_RIGHT,
+          bottom: `calc(100% - ${GRIP}em)`,
+          width: `${W}em`,
+          height: `${EDGE + GRIP}em`,
+        }}
+      >
+        {[0, W - GRIP_W].map((left) => (
+          <motion.div
+            key={left}
+            className="absolute"
             style={{
-              borderRadius: `${GRIP_H / 2}em`,
-              ...shell(DROP),
-              backgroundImage: `linear-gradient(to bottom, rgb(0 0 0 / 0) ${BEND}%, rgb(0 0 0 / 0.07) ${BEND}%), ${LIT}`,
+              left: `${left}em`,
+              top: `${EDGE + GRIP - GRIP_H}em`,
+              width: `${GRIP_W}em`,
+              height: `${GRIP_H}em`,
+              y: gripY,
+              scaleY: gripScale,
+              opacity: reach,
+              originY: 1,
             }}
-          />
-        </motion.div>
-      ))}
+          >
+            <div
+              className="absolute left-1/2 h-[0.34em] w-[1.7em] -translate-x-1/2 rounded-full bg-black/20 blur-[0.16em]"
+              style={{ bottom: "-0.14em" }}
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                borderRadius: `${GRIP_H / 2}em`,
+                ...shell(DROP),
+                backgroundImage: `linear-gradient(to bottom, rgb(0 0 0 / 0) ${BEND}%, rgb(0 0 0 / 0.07) ${BEND}%), ${LIT}`,
+              }}
+            />
+          </motion.div>
+        ))}
+      </div>
     </div>
   )
 })

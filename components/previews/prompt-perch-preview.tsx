@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { MotionConfig, motion } from "motion/react"
 import {
   AppWindow,
   BookOpen,
@@ -225,6 +226,20 @@ export default function PromptPerchPreview() {
         </div>
       </Panel>
 
+      <Panel
+        caption="Glass, over a canvas"
+        description="The composer is a pane of frosted glass. Docked over a page of drafts, whatever passes behind it is blurred and lifted, while the robot stands in front of it all and the light of its eyes falls on the pane."
+      >
+        <Canvas>
+          <PromptPerch
+            placeholder="Describe the next screen"
+            models={MODELS}
+            presets={STYLES}
+            presetLabel="Design style"
+          />
+        </Canvas>
+      </Panel>
+
       <div className={PAIR}>
         <Panel
           className={ALIGNED}
@@ -392,6 +407,136 @@ function useDictation(value: string, setValue: (value: string) => void) {
   }, [listening, setValue])
 
   return { supported, listening, setListening }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Canvas                                                                     */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A board of drafts drifting slowly upward, for the composer to float over —
+ * so there is something behind the glass for its frost to blur. Drawn in the
+ * theme's own neutrals, with hue only where a draft would have it.
+ */
+function Canvas({ children }: { children: React.ReactNode }) {
+  const drafts = Array.from({ length: 12 }, (_, index) => index)
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="relative h-[30rem] w-full max-w-3xl overflow-hidden rounded-[2rem] bg-muted/50 ring-1 ring-border">
+        <motion.div
+          aria-hidden="true"
+          className="absolute inset-x-0 top-0"
+          animate={{ y: ["0%", "-50%"] }}
+          transition={{ duration: 48, ease: "linear", repeat: Infinity }}
+        >
+          {[0, 1].map((copy) => (
+            <div key={copy} className="grid grid-cols-2 gap-3 p-3 pb-0 sm:grid-cols-3">
+              {drafts.map((index) => (
+                <Draft key={index} kind={index % DRAFTS} />
+              ))}
+            </div>
+          ))}
+        </motion.div>
+        <div className="absolute inset-x-3 bottom-3 sm:inset-x-6 sm:bottom-6">
+          {children}
+        </div>
+      </div>
+    </MotionConfig>
+  )
+}
+
+const DRAFTS = 6
+
+/** One draft on the board: a thumbnail of an interface, and its name in two grey lines. */
+function Draft({ kind }: { kind: number }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-[1.25rem] bg-card p-2 shadow-xs ring-1 ring-border">
+      <div className="relative h-28 overflow-hidden rounded-[0.85rem] bg-muted">
+        {kind === 0 ? (
+          <div className="absolute inset-0 flex flex-col justify-end gap-1.5 bg-foreground p-3">
+            <span className="h-2 w-3/4 rounded-full bg-background/80" />
+            <span className="h-2 w-1/2 rounded-full bg-background/40" />
+            <span className="mt-1 h-4 w-14 rounded-full bg-info" />
+          </div>
+        ) : kind === 1 ? (
+          <div className="absolute inset-0 flex items-end gap-1.5 p-3">
+            {[38, 62, 44, 80, 56, 92, 70].map((height, bar) => (
+              <span
+                key={bar}
+                className={cn(
+                  "flex-1 rounded-t-md",
+                  bar === 5 ? "bg-info" : "bg-foreground/20"
+                )}
+                style={{ height: `${height}%` }}
+              />
+            ))}
+          </div>
+        ) : kind === 2 ? (
+          <div className="absolute inset-0 bg-[linear-gradient(160deg,var(--foreground)_0%,color-mix(in_oklab,var(--foreground)_45%,var(--muted))_100%)]">
+            <span className="absolute top-4 right-5 size-7 rounded-full bg-background/90" />
+            <span className="absolute -bottom-6 -left-4 h-16 w-3/4 rounded-[50%] bg-foreground/60" />
+            <span className="absolute -right-6 -bottom-8 h-16 w-2/3 rounded-[50%] bg-foreground/80" />
+          </div>
+        ) : kind === 3 ? (
+          <div className="absolute inset-0 flex flex-col justify-center gap-2.5 p-3">
+            {[0.7, 0.5, 0.62].map((width, row) => (
+              <span key={row} className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    "size-5 shrink-0 rounded-full",
+                    row === 1 ? "bg-positive" : "bg-foreground/25"
+                  )}
+                />
+                <span
+                  className="h-2 rounded-full bg-foreground/20"
+                  style={{ width: `${width * 100}%` }}
+                />
+              </span>
+            ))}
+          </div>
+        ) : kind === 4 ? (
+          <div className="absolute inset-0 flex items-end gap-1.5 p-3">
+            {[0, 1, 2].map((tier) => (
+              <span
+                key={tier}
+                className={cn(
+                  "flex flex-1 flex-col gap-1 rounded-lg p-1.5",
+                  tier === 1 ? "h-full bg-foreground" : "h-4/5 bg-card"
+                )}
+              >
+                <span
+                  className={cn(
+                    "h-1.5 w-2/3 rounded-full",
+                    tier === 1 ? "bg-background/70" : "bg-foreground/25"
+                  )}
+                />
+                <span
+                  className={cn(
+                    "h-3 w-1/2 rounded-full",
+                    tier === 1 ? "bg-background" : "bg-foreground/40"
+                  )}
+                />
+              </span>
+            ))}
+          </div>
+        ) : (
+          <div className="absolute inset-0 grid grid-cols-7 gap-1 p-3">
+            {Array.from({ length: 28 }, (_, cell) => (
+              <span
+                key={cell}
+                className="rounded-[3px] bg-positive"
+                style={{ opacity: [0.12, 0.35, 0.7, 0.2, 1, 0.5][(cell * 7 + 3) % 6] }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+      <span className="flex flex-col gap-1 px-1 pb-1">
+        <span className="h-2 w-3/5 rounded-full bg-foreground/25" />
+        <span className="h-2 w-2/5 rounded-full bg-foreground/12" />
+      </span>
+    </div>
+  )
 }
 
 /* -------------------------------------------------------------------------- */
