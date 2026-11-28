@@ -908,11 +908,28 @@ export function PromptPerch({
   const [live, setLive] = React.useState("")
   /** Counts the prompts sent: each one runs a glint of light across the glass. */
   const [glint, setGlint] = React.useState(0)
+  /** The prompt just sent, lifting out of the field as the field empties. */
+  const [sent, setSent] = React.useState<{
+    id: number
+    text: string
+    height: number
+    scroll: number
+  } | null>(null)
+  /** Where the glass was last pressed, for the light that blooms there. */
+  const [press, setPress] = React.useState<{ id: number; x: number; y: number } | null>(
+    null
+  )
+  /** A pointer has rested on the robot's display. */
+  const [petted, setPetted] = React.useState(false)
+  /** The field's height when a prompt left it, so it can close up rather than jump. */
+  const shrinkFrom = React.useRef(0)
 
   /* Where the pointer is over the composer, for the light it catches on the rim. */
   const lightX = useMotionValue(0)
   const lightY = useMotionValue(0)
   const lightOn = useSpring(0, { stiffness: 220, damping: 32 })
+  /* The composer's own shake, for a file turned away — the way a wrong password is. */
+  const jolt = useMotionValue(0)
 
   /* The work finishing is worth a hop: noticed during render, not in an effect. */
   const [wasBusy, setWasBusy] = React.useState(busy)
@@ -932,7 +949,7 @@ export function PromptPerch({
 
   const enabled = companion && !still
   const gaze = useGaze(fieldRef, enabled)
-  const { attend, attendCaret, nodOnce, glance, setMode } = gaze
+  const { attend, attendCaret, nodOnce, agree, glance, setMode, head } = gaze
 
   const mood: Mood =
     flash?.mood ??
@@ -942,11 +959,13 @@ export function PromptPerch({
         ? "listening"
         : busy
           ? "thinking"
-          : gaze.drowsy && !focused
-            ? "drowsy"
-            : focused
-              ? "attentive"
-              : "idle")
+          : petted && enabled
+            ? "content"
+            : gaze.drowsy && !focused
+              ? "drowsy"
+              : focused
+                ? "attentive"
+                : "idle")
 
   const say = React.useCallback(
     (text: string) => setLive((previous) => (previous === text ? `${text} ` : text)),
@@ -963,18 +982,43 @@ export function PromptPerch({
     )
   }, [enabled, mood, setMode])
 
-  /* The pointer, while it is anywhere near the component. */
+  /*
+   * The pointer, while it is anywhere near the component. A pointer that
+   * comes to rest on the robot's display, and stays a moment, is a hand on
+   * its head: it closes its eyes and leans into it until the pointer goes.
+   */
   React.useEffect(() => {
     if (!enabled) return
     let frame = 0
     let latest: Point | null = null
+    let fine = false
+    let resting = 0
+    let pet = false
+    const setPet = (next: boolean) => {
+      window.clearTimeout(resting)
+      resting = 0
+      if (pet === next) return
+      pet = next
+      setPetted(next)
+    }
     const onMove = (event: PointerEvent) => {
       latest = { x: event.clientX, y: event.clientY }
+      fine = event.pointerType !== "touch"
       if (frame) return
       frame = requestAnimationFrame(() => {
         frame = 0
         const root = rootRef.current
         if (!root || !latest) return
+        const face = head.current?.getBoundingClientRect()
+        const over =
+          fine &&
+          face !== undefined &&
+          latest.x > face.left - 6 &&
+          latest.x < face.right + 6 &&
+          latest.y > face.top - 6 &&
+          latest.y < face.bottom + 6
+        if (!over) setPet(false)
+        else if (!pet && !resting) resting = window.setTimeout(() => setPet(true), 420)
         const box = root.getBoundingClientRect()
         const near = 140
         if (
@@ -988,12 +1032,17 @@ export function PromptPerch({
         attend(latest)
       })
     }
+    const onLeave = () => setPet(false)
     window.addEventListener("pointermove", onMove, { passive: true })
+    document.documentElement.addEventListener("pointerleave", onLeave)
     return () => {
       window.removeEventListener("pointermove", onMove)
+      document.documentElement.removeEventListener("pointerleave", onLeave)
       cancelAnimationFrame(frame)
+      window.clearTimeout(resting)
+      setPetted(false)
     }
-  }, [enabled, attend])
+  }, [enabled, attend, head])
 
   /* Idle glances, every few seconds, while nothing else is going on. */
   React.useEffect(() => {
@@ -1036,8 +1085,21 @@ export function PromptPerch({
     field.style.overflowY = field.scrollHeight > max ? "auto" : "hidden"
   }, [maxRows])
 
+  /*
+   * When a long prompt is sent the field closes up behind it rather than
+   * jumping: it is fitted to its new, empty self, and then played down to
+   * that from the height it had.
+   */
   React.useLayoutEffect(() => {
     fit()
+    const from = shrinkFrom.current
+    shrinkFrom.current = 0
+    const field = fieldRef.current
+    if (!from || !field || field.offsetHeight >= from) return
+    field.animate([{ height: `${from}px` }, { height: `${field.offsetHeight}px` }], {
+      duration: 460,
+      easing: "cubic-bezier(0.32, 0.72, 0, 1)",
+    })
   }, [value, fit])
 
   React.useEffect(() => {
@@ -1111,6 +1173,7 @@ export function PromptPerch({
     }
     if (taken.length > 0) {
       setFiles([...files, ...taken])
+      if (rejected.length === 0) agree()
       say(
         taken.length === 1
           ? `Attached ${taken[0]!.name}`
@@ -1120,6 +1183,9 @@ export function PromptPerch({
     if (rejected.length > 0) {
       onFilesReject?.(rejected)
       setFlash({ mood: "upset" })
+      if (!still) {
+        animate(jolt, [0, -9, 8, -5, 3, -1, 0], { duration: 0.5, ease: "easeOut" })
+      }
       say(
         rejected.length === 1
           ? `Could not attach ${rejected[0]!.name}`
@@ -1162,6 +1228,16 @@ export function PromptPerch({
     setFlash({ mood: "happy" })
     setGlint((count) => count + 1)
     say("Sent")
+    const field = fieldRef.current
+    if (clearOnSubmit && field && value.length > 0 && !still) {
+      shrinkFrom.current = field.offsetHeight
+      setSent({
+        id: glint + 1,
+        text: value,
+        height: field.offsetHeight,
+        scroll: field.scrollTop,
+      })
+    }
     if (clearOnSubmit) {
       setValue("")
       if (files.length > 0) setFiles([])
@@ -1175,6 +1251,15 @@ export function PromptPerch({
       onListeningChange?.(!listening)
       say(listening ? "Stopped listening" : "Listening")
     }
+  }
+
+  const choosePreset = (next: string | null) => {
+    setPreset(next)
+    agree()
+  }
+  const chooseModel = (next: string | null) => {
+    setModel(next)
+    agree()
   }
 
   const toggleTray = () => {
@@ -1264,27 +1349,29 @@ export function PromptPerch({
             </div>
           ) : null}
 
-          <div
+          <motion.div
             ref={boxRef}
             className={cn(
               "relative z-10 rounded-[1.75rem] p-2.5",
               title ? "mt-3" : undefined,
               disabled && "opacity-60"
             )}
+            style={{ x: jolt }}
             onMouseDown={(event) => {
               if (event.target !== event.currentTarget || disabled) return
               event.preventDefault()
               fieldRef.current?.focus()
             }}
+            onPointerDown={(event) => {
+              if (still || disabled || event.target === fieldRef.current) return
+              const at = pointIn(event.currentTarget, event)
+              setPress({ id: event.timeStamp, ...at })
+            }}
             onPointerMove={(event) => {
               if (still || event.pointerType === "touch") return
-              const box = event.currentTarget.getBoundingClientRect()
-              const scale =
-                event.currentTarget.offsetWidth > 0
-                  ? box.width / event.currentTarget.offsetWidth
-                  : 1
-              lightX.set((event.clientX - box.left) / scale)
-              lightY.set((event.clientY - box.top) / scale)
+              const at = pointIn(event.currentTarget, event)
+              lightX.set(at.x)
+              lightY.set(at.y)
               lightOn.set(1)
             }}
             onPointerLeave={() => lightOn.set(0)}
@@ -1297,15 +1384,19 @@ export function PromptPerch({
             <Pane
               tint={glass(62)}
               shadow={focused ? LIFTED : FLOAT}
+              lit={focused}
               className="z-[1]"
               rim={
                 <>
                   <PointerLight x={lightX} y={lightY} on={lightOn} />
                   {glint > 0 && !still ? <Glint key={glint} /> : null}
+                  {press ? <Bloom key={press.id} {...press} rim /> : null}
+                  <AnimatePresence>{busy && !still ? <Orbit /> : null}</AnimatePresence>
                 </>
               }
             >
               {glint > 0 && !still ? <Glint key={glint} soft /> : null}
+              {press ? <Bloom key={press.id} {...press} /> : null}
             </Pane>
 
             {companion ? (
@@ -1328,10 +1419,30 @@ export function PromptPerch({
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.98 }}
                   transition={{ opacity: { duration: 0.18 }, scale: POP }}
-                  className="pointer-events-none absolute inset-1.5 z-20 flex items-center justify-center rounded-[1.4rem] border-[1.5px] border-dashed border-info/70 bg-info-soft/90 text-[0.9375rem] font-medium tracking-[-0.012em] text-info"
+                  className="pointer-events-none absolute inset-1.5 z-20 flex items-center justify-center rounded-[1.4rem] bg-info-soft/90 text-[0.9375rem] font-medium tracking-[-0.012em] text-info"
                 >
-                  <span className="flex items-center gap-2">
-                    <Paperclip className={ICON} strokeWidth={1.9} />
+                  {/* The edge marches, so the drop zone reads as live rather than drawn. */}
+                  <svg className="absolute inset-0 size-full overflow-visible text-info/70">
+                    <motion.rect
+                      width="100%"
+                      height="100%"
+                      rx="22"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.5}
+                      strokeDasharray="6 6"
+                      animate={still ? undefined : { strokeDashoffset: [0, -24] }}
+                      transition={{ duration: 1.1, ease: "linear", repeat: Infinity }}
+                    />
+                  </svg>
+                  <span className="relative flex items-center gap-2">
+                    <motion.span
+                      className="grid"
+                      animate={still ? undefined : { y: [0, -3, 0], rotate: [0, -8, 0] }}
+                      transition={{ duration: 1.1, ease: "easeInOut", repeat: Infinity }}
+                    >
+                      <Paperclip className={ICON} strokeWidth={1.9} />
+                    </motion.span>
                     Drop to attach
                   </span>
                 </motion.div>
@@ -1345,6 +1456,36 @@ export function PromptPerch({
                 paused={focused || value.length > 0}
                 still={still}
               />
+              {/*
+               * The prompt that was just sent, lifting up out of the field and
+               * out of focus as it goes — the field is already empty under it.
+               */}
+              {sent ? (
+                <motion.span
+                  key={sent.id}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 overflow-hidden"
+                  style={{ height: sent.height, transformOrigin: "0% 0%" }}
+                  initial={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+                  animate={{ opacity: 0, y: -26, scale: 0.97, filter: "blur(7px)" }}
+                  transition={{
+                    duration: 0.56,
+                    ease: EASE,
+                    opacity: { duration: 0.5, ease: [0.5, 0, 0.8, 0.6] },
+                  }}
+                  onAnimationComplete={() => setSent(null)}
+                >
+                  <span
+                    className={cn(
+                      "block break-words whitespace-pre-wrap text-foreground",
+                      TEXT
+                    )}
+                    style={{ marginTop: -sent.scroll }}
+                  >
+                    {sent.text}
+                  </span>
+                </motion.span>
+              ) : null}
               <textarea
                 ref={fieldRef}
                 name={name}
@@ -1411,9 +1552,24 @@ export function PromptPerch({
               </span>
             </div>
 
-            {files.length > 0 ? (
-              <FileChips files={files} disabled={disabled} onRemove={removeFile} />
-            ) : null}
+            {/*
+             * The row of chips opens and closes rather than appearing, so the
+             * controls under it glide; on a send it lifts away with the text.
+             */}
+            <AnimatePresence initial={false}>
+              {files.length > 0 ? (
+                <motion.div
+                  key="files"
+                  className="relative z-[2]"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1, y: 0, filter: "blur(0px)" }}
+                  exit={{ height: 0, opacity: 0, y: -18, filter: "blur(6px)" }}
+                  transition={{ height: POP, duration: 0.3, ease: EASE }}
+                >
+                  <FileChips files={files} disabled={disabled} onRemove={removeFile} />
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
 
             <div className="relative z-[2] flex items-center justify-between gap-2 pt-1.5">
               <div className="flex min-w-0 items-center gap-1.5 @md:gap-2">
@@ -1448,9 +1604,10 @@ export function PromptPerch({
                     label={presetLabel}
                     options={presets}
                     value={preset}
-                    onChange={setPreset}
+                    onChange={choosePreset}
                     clearable
                     disabled={disabled}
+                    still={still}
                     variant="outline"
                     align="start"
                     attend={attend}
@@ -1484,8 +1641,9 @@ export function PromptPerch({
                     label="Model"
                     options={models}
                     value={model}
-                    onChange={setModel}
+                    onChange={chooseModel}
                     disabled={disabled}
+                    still={still}
                     variant="ghost"
                     align="end"
                     leading={<Spark className="size-4" />}
